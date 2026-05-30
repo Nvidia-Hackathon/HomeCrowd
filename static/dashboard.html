@@ -3,684 +3,870 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Marquee — Intelligence Dashboard</title>
+  <title>Marquee — Ops Intelligence</title>
   <link href="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
     :root {
-      --bg: #070b12;
-      --surface: #0e1420;
-      --border: #1e2a3a;
-      --orange: #f97316;
-      --green: #4ade80;
-      --red: #f87171;
-      --blue: #60a5fa;
-      --text: #e2e8f0;
-      --muted: #64748b;
-      --panel-radius: 12px;
+      --bg:        #020608;
+      --s1:        #05090e;
+      --s2:        #080f18;
+      --s3:        #0c1820;
+      --border:    #101e2a;
+      --border-2:  #172638;
+      --nv:        #76B900;
+      --nv-dim:    rgba(118,185,0,0.12);
+      --nv-glow:   rgba(118,185,0,0.35);
+      --nv-text:   #90d400;
+      --danger:    #b22222;
+      --danger-dim:rgba(178,34,34,0.10);
+      --text:      #a8c0cc;
+      --text-hi:   #d4e8f0;
+      --muted:     #243646;
+      --mono:      'JetBrains Mono', monospace;
     }
 
-    html, body { height: 100%; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif; }
+    html, body {
+      height: 100%; overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    }
 
-    /* ── Layout ── */
-    .app { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+    /* Subtle grid overlay */
+    body::before {
+      content: '';
+      position: fixed; inset: 0; pointer-events: none; z-index: 0;
+      background-image:
+        linear-gradient(rgba(118,185,0,0.025) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(118,185,0,0.025) 1px, transparent 1px);
+      background-size: 48px 48px;
+    }
 
+    .app { position: relative; z-index: 1; display: flex; flex-direction: column; height: 100vh; }
+
+    /* ── Header ── */
     header {
       flex-shrink: 0;
       display: flex; align-items: center; justify-content: space-between;
-      padding: 12px 20px;
-      background: var(--surface); border-bottom: 1px solid var(--border);
+      padding: 0 20px; height: 46px;
+      background: var(--s1);
+      border-bottom: 1px solid var(--border);
     }
-    .wordmark { font-size: 1.2rem; font-weight: 800; letter-spacing: -0.5px; }
-    .wordmark span { color: var(--orange); }
-    .hero-tag {
-      font-size: 0.75rem; color: var(--muted);
-      background: #131c2a; border: 1px solid var(--border); border-radius: 6px;
-      padding: 4px 10px;
-    }
-    .model-badge {
-      font-size: 0.7rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em;
-      color: #a78bfa; background: #1e1b4b; border: 1px solid #312e81;
-      border-radius: 5px; padding: 3px 8px;
+    header::after {
+      content: '';
+      position: absolute; left: 0; bottom: 0; top: 46px;
+      width: 2px; background: var(--nv);
+      display: none;
     }
 
+    .hd-left { display: flex; align-items: center; gap: 18px; }
+    .wordmark {
+      font-family: var(--mono); font-size: 1rem; font-weight: 700;
+      letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-hi);
+    }
+    .wordmark em { color: var(--nv); font-style: normal; }
+    .hd-crumb {
+      font-family: var(--mono); font-size: 0.65rem; color: var(--muted);
+      letter-spacing: 0.06em; text-transform: uppercase;
+    }
+    .hd-crumb span { color: var(--nv-text); }
+
+    .hd-right { display: flex; align-items: center; gap: 12px; }
+    .live-dot {
+      width: 6px; height: 6px; border-radius: 50%; background: var(--nv);
+      box-shadow: 0 0 6px var(--nv-glow);
+      animation: blink 2s ease-in-out infinite;
+    }
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+    .hd-badge {
+      font-family: var(--mono); font-size: 0.6rem; font-weight: 700;
+      letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--nv); border: 1px solid rgba(118,185,0,0.3);
+      padding: 3px 8px; background: var(--nv-dim);
+    }
+    .hd-badge.dim {
+      color: var(--muted); border-color: var(--border-2);
+      background: transparent;
+    }
+
+    /* ── Panels ── */
     .panels {
       flex: 1; display: grid;
-      grid-template-columns: 1fr 1fr 340px;
-      gap: 12px; padding: 12px;
+      grid-template-columns: 1.15fr 1fr 390px;
+      gap: 10px; padding: 10px;
       min-height: 0;
     }
 
     .panel {
-      background: var(--surface); border: 1px solid var(--border);
-      border-radius: var(--panel-radius); overflow: hidden;
+      position: relative;
+      background: var(--s1);
+      border: 1px solid var(--border);
       display: flex; flex-direction: column;
+      min-height: 0; overflow: hidden;
     }
 
-    .panel-header {
-      padding: 12px 16px 0;
-      display: flex; align-items: flex-start; justify-content: space-between;
+    /* Corner brackets */
+    .panel::before, .panel::after,
+    .panel .corner-br, .panel .corner-tl-inner {
+      content: '';
+      position: absolute;
+      width: 10px; height: 10px;
+      border-color: var(--nv);
+      pointer-events: none; z-index: 20;
+    }
+    .panel::before {
+      top: -1px; left: -1px;
+      border-top: 2px solid; border-left: 2px solid;
+    }
+    .panel::after {
+      bottom: -1px; right: -1px;
+      border-bottom: 2px solid; border-right: 2px solid;
+    }
+
+    /* Panel header */
+    .ph {
       flex-shrink: 0;
+      padding: 10px 14px 8px;
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
     }
-    .panel-title {
-      font-size: 0.65rem; font-weight: 700; text-transform: uppercase;
-      letter-spacing: 0.1em; color: var(--orange);
+    .ph-left {}
+    .ph-label {
+      font-family: var(--mono); font-size: 0.58rem; font-weight: 700;
+      letter-spacing: 0.14em; text-transform: uppercase; color: var(--nv);
     }
-    .panel-subtitle { font-size: 0.82rem; color: var(--muted); margin-top: 2px; }
+    .ph-sub {
+      font-family: var(--mono); font-size: 0.6rem; color: var(--muted);
+      margin-top: 2px; letter-spacing: 0.04em;
+    }
+    .ph-right { display: flex; gap: 8px; align-items: center; }
+    .ph-stat {
+      font-family: var(--mono); font-size: 0.62rem;
+      color: var(--muted); letter-spacing: 0.04em;
+    }
+    .ph-stat .val { color: var(--nv-text); font-weight: 700; }
 
     /* ── Panel 1: Map ── */
-    #map-wrap {
-      flex: 1; position: relative; min-height: 0;
-    }
-    #basemap { position: absolute; inset: 0; }
-    #deck-canvas { position: absolute; inset: 0; pointer-events: none; }
+    #map-wrap { flex: 1; position: relative; min-height: 0; }
+    #basemap { position: absolute; inset: 0; pointer-events: none; }
+    #deck-canvas { position: absolute; inset: 0; }
 
-    .map-legend {
-      position: absolute; bottom: 10px; left: 10px; z-index: 10;
-      background: rgba(7,11,18,0.88); border: 1px solid var(--border);
-      border-radius: 8px; padding: 8px 12px; font-size: 0.72rem;
-      backdrop-filter: blur(4px);
+    #biz-pulse {
+      position: absolute; pointer-events: none; z-index: 15;
+      width: 14px; height: 14px;
+      transform: translate(-50%, -50%);
     }
-    .legend-row { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
-    .legend-row:last-child { margin-bottom: 0; }
-    .dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
-    .dot.opp { background: #4ade80; }
-    .dot.dis { background: #f87171; }
-    .dot.biz { background: var(--orange); }
+    #biz-pulse .core {
+      position: absolute; inset: 0; border-radius: 50%;
+      background: var(--nv);
+      box-shadow: 0 0 8px var(--nv-glow), 0 0 20px var(--nv-glow);
+      animation: pulse-core 1.8s ease-in-out infinite;
+    }
+    #biz-pulse .ring1 {
+      position: absolute; inset: -5px; border-radius: 50%;
+      border: 1.5px solid var(--nv);
+      animation: pulse-ring 1.8s ease-out infinite;
+    }
+    #biz-pulse .ring2 {
+      position: absolute; inset: -5px; border-radius: 50%;
+      border: 1px solid var(--nv);
+      animation: pulse-ring 1.8s ease-out 0.6s infinite;
+    }
+    @keyframes pulse-core {
+      0%,100%{ transform:scale(1); opacity:1; }
+      50%{ transform:scale(0.82); opacity:0.75; }
+    }
+    @keyframes pulse-ring {
+      0%{ transform:scale(1); opacity:0.9; }
+      100%{ transform:scale(3.4); opacity:0; }
+    }
 
-    .event-pills {
-      flex-shrink: 0; display: flex; flex-wrap: wrap; gap: 5px;
-      padding: 8px 12px 12px;
+    .map-hud {
+      position: absolute; bottom: 10px; left: 10px; z-index: 12;
+      display: flex; flex-direction: column; gap: 5px;
     }
-    .epill {
-      font-size: 0.68rem; padding: 3px 8px; border-radius: 12px;
-      border: 1px solid; cursor: default;
+    .hud-block {
+      background: rgba(2,6,8,0.88); border: 1px solid var(--border-2);
+      padding: 6px 10px; backdrop-filter: blur(6px);
     }
-    .epill.opp { border-color: #4ade80; color: #4ade80; }
-    .epill.dis { border-color: #f87171; color: #f87171; }
+    .hud-title {
+      font-family: var(--mono); font-size: 0.55rem; font-weight: 700;
+      letter-spacing: 0.1em; text-transform: uppercase;
+      color: var(--nv); margin-bottom: 5px;
+    }
+    .hud-row {
+      display: flex; align-items: center; gap: 6px; margin-bottom: 3px;
+      font-family: var(--mono); font-size: 0.6rem; color: var(--text);
+    }
+    .hud-row:last-child { margin-bottom: 0; }
+    .hud-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+    .hud-dot.opp { background: var(--nv); box-shadow: 0 0 4px var(--nv-glow); }
+    .hud-dot.dis { background: var(--danger); }
+    .hud-dot.biz { background: var(--nv); border: 1.5px solid #fff; }
+
+    .event-ticker {
+      flex-shrink: 0;
+      display: flex; gap: 6px; flex-wrap: wrap;
+      padding: 7px 12px; border-top: 1px solid var(--border);
+    }
+    .etag {
+      font-family: var(--mono); font-size: 0.58rem; font-weight: 600;
+      letter-spacing: 0.05em;
+      padding: 2px 7px; border: 1px solid;
+    }
+    .etag.opp { border-color: rgba(118,185,0,0.4); color: var(--nv-text); background: var(--nv-dim); }
+    .etag.dis { border-color: rgba(178,34,34,0.4); color: #e05555; background: var(--danger-dim); }
 
     /* ── Panel 2: Forecast ── */
-    .forecast-wrap {
-      flex: 1; padding: 10px 14px 12px; min-height: 0;
-      display: flex; flex-direction: column; gap: 8px;
-    }
-    .stats-row {
-      display: flex; gap: 8px; flex-shrink: 0;
-    }
-    .stat-chip {
-      flex: 1; background: #131c2a; border: 1px solid var(--border);
-      border-radius: 8px; padding: 7px 10px;
-    }
-    .stat-chip .val { font-size: 1.1rem; font-weight: 700; }
-    .stat-chip .key { font-size: 0.65rem; color: var(--muted); margin-top: 1px; }
-    .stat-chip .delta { font-size: 0.7rem; color: var(--green); font-weight: 600; }
-    .chart-container { flex: 1; position: relative; min-height: 0; }
-    .insight-strip {
-      flex-shrink: 0; background: #0a1020; border: 1px solid var(--border);
-      border-radius: 7px; padding: 7px 10px;
-      font-size: 0.72rem; color: #94a3b8; line-height: 1.4;
-    }
-    .insight-strip strong { color: var(--orange); }
+    .fc-wrap { flex:1; display:flex; flex-direction:column; gap:0; min-height:0; }
 
-    /* ── Panel 3: Phones ── */
-    .phones-wrap {
-      flex: 1; display: flex; flex-direction: column;
-      align-items: center; justify-content: center;
-      gap: 10px; padding: 8px 12px 12px;
+    .fc-stats {
+      flex-shrink: 0;
+      display: grid; grid-template-columns: 1fr 1fr 1fr;
+      border-bottom: 1px solid var(--border);
+    }
+    .fc-stat {
+      padding: 10px 14px; border-right: 1px solid var(--border);
+    }
+    .fc-stat:last-child { border-right: none; }
+    .fc-stat .key {
+      font-family: var(--mono); font-size: 0.55rem; letter-spacing: 0.1em;
+      text-transform: uppercase; color: var(--muted); margin-bottom: 4px;
+    }
+    .fc-stat .val {
+      font-family: var(--mono); font-size: 1.15rem; font-weight: 700;
+      color: var(--nv-text); line-height: 1;
+    }
+    .fc-stat .val.neg { color: #e05555; }
+    .fc-stat .val.neutral { color: var(--text-hi); }
+    .fc-stat .sub {
+      font-family: var(--mono); font-size: 0.57rem; color: var(--muted); margin-top: 3px;
+    }
+
+    .fc-chart-area { flex:1; padding: 14px 14px 10px; min-height:0; position: relative; }
+
+    .fc-insight {
+      flex-shrink: 0;
+      padding: 8px 14px;
+      background: var(--s2); border-top: 1px solid var(--border);
+      font-family: var(--mono); font-size: 0.62rem; color: var(--muted);
+      line-height: 1.5; letter-spacing: 0.02em;
+    }
+    .fc-insight b { color: var(--nv-text); font-weight: 700; }
+
+    /* ── Panel 3: Cue ── */
+    .cue-wrap {
+      flex: 1; display: flex; flex-direction: column; align-items: center;
+      justify-content: flex-start; gap: 0; padding: 14px 16px 10px;
       min-height: 0; overflow-y: auto;
     }
-    .phones-row { display: flex; gap: 12px; align-items: flex-start; width: 100%; }
-    .phone-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 5px; }
-    .phone-label {
-      font-size: 0.65rem; font-weight: 700; text-transform: uppercase;
-      letter-spacing: 0.08em; color: var(--muted);
-    }
-    .phone-label.marquee { color: var(--orange); }
 
-    .phone-frame {
-      width: 100%; max-width: 148px; border-radius: 18px;
-      border: 2px solid #2a3544;
-      box-shadow: 0 8px 32px rgba(0,0,0,0.6);
-      overflow: hidden; flex-shrink: 0;
+    /* Large hero phone */
+    .phone-hero-label {
+      font-family: var(--mono); font-size: 0.58rem; font-weight: 700;
+      letter-spacing: 0.14em; text-transform: uppercase;
+      color: var(--nv); margin-bottom: 8px; align-self: flex-start;
+      display: flex; align-items: center; gap: 6px;
+    }
+    .phone-hero-label::before {
+      content: ''; display: inline-block;
+      width: 20px; height: 1px; background: var(--nv);
+    }
+
+    .phone-frame-hero {
+      width: 100%; max-width: 230px;
+      border: 1.5px solid var(--border-2);
+      border-radius: 22px; overflow: hidden;
+      box-shadow:
+        0 0 0 1px rgba(118,185,0,0.15),
+        0 12px 40px rgba(0,0,0,0.7),
+        0 0 30px rgba(118,185,0,0.08);
+      flex-shrink: 0;
     }
     .phone-notch {
-      height: 18px; background: #0a0f18;
+      height: 20px; background: #030608;
       display: flex; align-items: center; justify-content: center;
     }
     .phone-notch::after {
-      content: ''; width: 36px; height: 8px;
-      background: #1a2336; border-radius: 4px;
+      content: ''; width: 40px; height: 8px;
+      background: #0a1018; border-radius: 4px;
     }
-    .phone-screen { padding: 10px; font-size: 0.72rem; }
-    .ig-header { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
-    .avatar {
-      width: 28px; height: 28px; border-radius: 50%;
+    .phone-screen-hero { padding: 12px 12px 14px; }
+
+    .ig-row { display: flex; align-items: center; gap: 8px; margin-bottom: 9px; }
+    .av {
+      width: 34px; height: 34px; border-radius: 50%; flex-shrink: 0;
       display: flex; align-items: center; justify-content: center;
-      font-size: 0.6rem; font-weight: 800; color: #fff;
-      flex-shrink: 0;
+      font-family: var(--mono); font-size: 0.7rem; font-weight: 700;
+      color: #fff; border: 2px solid var(--nv);
+      box-shadow: 0 0 8px var(--nv-glow);
     }
-    .avatar.marquee-av { background: var(--orange); }
-    .avatar.generic-av { background: #4b5563; }
-    .ig-meta { flex: 1; overflow: hidden; }
-    .ig-name { font-size: 0.68rem; font-weight: 700; color: #f1f5f9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .ig-time { font-size: 0.6rem; color: var(--muted); }
+    .ig-biz { font-size: 0.75rem; font-weight: 700; color: #f0f4f8; }
+    .ig-when { font-family: var(--mono); font-size: 0.58rem; color: #445566; margin-top: 1px; }
+
     .lang-badge {
-      background: rgba(249,115,22,0.15); border: 1px solid rgba(249,115,22,0.4);
-      color: var(--orange); font-size: 0.58rem; font-weight: 600;
-      padding: 2px 5px; border-radius: 4px; margin-bottom: 7px;
-      word-break: break-word; line-height: 1.3;
-    }
-    .ig-post-text { color: #e2e8f0; line-height: 1.45; margin-bottom: 6px; font-size: 0.71rem; }
-    .ig-tags { color: #818cf8; font-size: 0.65rem; line-height: 1.4; }
-    .char-bar {
-      margin-top: 7px; background: #1a2336; border-radius: 3px; height: 3px; overflow: hidden;
-    }
-    .char-fill { height: 100%; background: var(--orange); border-radius: 3px; transition: width 0.4s; }
-    .char-fill.generic { background: #4b5563; }
-    .char-count { font-size: 0.58rem; color: var(--muted); margin-top: 2px; }
-
-    .vs-divider {
-      font-size: 0.7rem; font-weight: 800; color: var(--muted);
-      align-self: center; flex-shrink: 0;
+      display: inline-block;
+      font-family: var(--mono); font-size: 0.58rem; font-weight: 700;
+      letter-spacing: 0.05em;
+      color: var(--nv); background: var(--nv-dim); border: 1px solid rgba(118,185,0,0.35);
+      padding: 3px 7px; margin-bottom: 9px;
     }
 
-    .cue-insights {
-      width: 100%; background: #0a1020; border: 1px solid var(--border);
-      border-radius: 8px; padding: 9px 10px; flex-shrink: 0;
+    .ig-copy {
+      font-size: 0.78rem; line-height: 1.55; color: #dde8ee;
+      margin-bottom: 8px;
     }
-    .cue-insights .ci-title {
-      font-size: 0.6rem; font-weight: 700; text-transform: uppercase;
-      letter-spacing: 0.08em; color: var(--orange); margin-bottom: 6px;
+    .ig-tags { font-size: 0.67rem; color: #5b80cc; line-height: 1.5; margin-bottom: 9px; }
+
+    .char-track {
+      height: 2px; background: var(--border-2); border-radius: 1px; overflow: hidden; margin-bottom: 3px;
     }
-    .cue-insights .ci-row {
-      display: flex; align-items: flex-start; gap: 6px;
-      font-size: 0.68rem; color: #94a3b8; margin-bottom: 4px;
+    .char-fill-nv { height: 100%; background: var(--nv); border-radius: 1px; }
+    .char-txt { font-family: var(--mono); font-size: 0.55rem; color: var(--muted); }
+
+    /* Generic comparison strip */
+    .generic-strip {
+      width: 100%; max-width: 230px;
+      border: 1px solid var(--border);
+      background: var(--s2);
+      padding: 9px 11px; margin-top: 8px; flex-shrink: 0;
+    }
+    .gs-label {
+      font-family: var(--mono); font-size: 0.55rem; font-weight: 700;
+      letter-spacing: 0.1em; text-transform: uppercase; color: #334455;
+      margin-bottom: 5px;
+    }
+    .gs-text { font-size: 0.71rem; color: #334455; line-height: 1.45; }
+    .gs-tags { font-size: 0.63rem; color: #263344; margin-top: 4px; }
+
+    /* Ops brief */
+    .ops-brief {
+      width: 100%; max-width: 230px;
+      border: 1px solid var(--border);
+      background: var(--s2);
+      padding: 9px 11px; margin-top: 8px; flex-shrink: 0;
+    }
+    .ob-title {
+      font-family: var(--mono); font-size: 0.55rem; font-weight: 700;
+      letter-spacing: 0.1em; text-transform: uppercase; color: var(--nv);
+      margin-bottom: 7px;
+    }
+    .ob-row {
+      display: flex; align-items: flex-start; gap: 7px; margin-bottom: 5px;
+      font-family: var(--mono); font-size: 0.61rem; color: var(--text);
       line-height: 1.4;
     }
-    .cue-insights .ci-row:last-child { margin-bottom: 0; }
-    .ci-icon { flex-shrink: 0; }
+    .ob-row:last-child { margin-bottom: 0; }
+    .ob-icon { flex-shrink: 0; color: var(--nv-text); }
 
+    /* Permit card */
     .permit-card {
-      width: 100%; background: rgba(74,222,128,0.06); border: 1px solid rgba(74,222,128,0.25);
-      border-radius: 8px; padding: 8px 10px; flex-shrink: 0;
+      width: 100%; max-width: 230px;
+      border: 1px solid rgba(118,185,0,0.25);
+      background: rgba(118,185,0,0.04);
+      padding: 9px 11px; margin-top: 6px; flex-shrink: 0;
     }
-    .permit-card .pc-title { font-size: 0.6rem; font-weight: 700; color: var(--green); text-transform: uppercase; letter-spacing: 0.07em; margin-bottom: 4px; }
-    .permit-card .pc-body { font-size: 0.68rem; color: #94a3b8; line-height: 1.4; }
-    .permit-card .pc-rev { font-size: 0.75rem; font-weight: 700; color: var(--green); margin-top: 4px; }
+    .pc-title {
+      font-family: var(--mono); font-size: 0.55rem; font-weight: 700;
+      letter-spacing: 0.1em; text-transform: uppercase; color: var(--nv);
+      margin-bottom: 4px;
+    }
+    .pc-body {
+      font-family: var(--mono); font-size: 0.6rem; color: var(--muted);
+      line-height: 1.45; margin-bottom: 5px;
+    }
+    .pc-rev {
+      font-family: var(--mono); font-size: 0.75rem; font-weight: 700; color: var(--nv-text);
+    }
 
-    .maplibregl-ctrl-bottom-right, .maplibregl-ctrl-bottom-left { display: none !important; }
+    /* Maplibre attribution hiding */
+    .maplibregl-ctrl-bottom-right,
+    .maplibregl-ctrl-bottom-left { display:none!important; }
   </style>
 </head>
 <body>
 <div class="app">
 
+  <!-- ── Header ── -->
   <header>
-    <div>
-      <div class="wordmark"><span>Marquee</span></div>
-      <div style="font-size:0.7rem;color:var(--muted);margin-top:2px">Café Roncesvalles · FIFA World Cup window · 7-day forecast</div>
+    <div class="hd-left">
+      <div class="wordmark"><em>MRQ</em> · MARQUEE</div>
+      <div class="hd-crumb">
+        ENTITY: <span>CAFÉ RONCESVALLES</span> &nbsp;/&nbsp;
+        EVENT: <span>FIFA WC — PORTUGAL vs MOROCCO</span> &nbsp;/&nbsp;
+        WINDOW: <span>2026-06-04 15:00–20:00</span>
+      </div>
     </div>
-    <div class="hero-tag">Toronto 2026 · NVIDIA Spark Hack</div>
-    <div class="model-badge">Nemotron + Claude Sonnet 4.6</div>
+    <div class="hd-right">
+      <div class="live-dot"></div>
+      <div class="hd-badge">LIVE SCAN</div>
+      <div class="hd-badge dim">NEMOTRON · LOCAL</div>
+      <div class="hd-badge dim">NVIDIA SPARK HACK 2026</div>
+    </div>
   </header>
 
+  <!-- ── Panels ── -->
   <div class="panels">
 
-    <!-- ── Panel 1: Pulse Map ── -->
+    <!-- ── PULSE: 3D Map ── -->
     <div class="panel">
-      <div class="panel-header">
-        <div>
-          <div class="panel-title">Pulse — Event Map</div>
-          <div class="panel-subtitle">1,500m radius · 14-day window · 3D hex demand</div>
+      <div class="ph">
+        <div class="ph-left">
+          <div class="ph-label">PULSE — Event Radar</div>
+          <div class="ph-sub">Toronto West · r=1500m · 14-day forward scan</div>
+        </div>
+        <div class="ph-right">
+          <div class="ph-stat">EVENTS <span class="val">5</span></div>
+          <div class="ph-stat">OPP <span class="val">3</span></div>
+          <div class="ph-stat">DISRUPT <span class="val">2</span></div>
         </div>
       </div>
+
       <div id="map-wrap">
         <div id="basemap"></div>
         <canvas id="deck-canvas"></canvas>
-        <div class="map-legend">
-          <div class="legend-row"><div class="dot opp"></div><span>Opportunity event</span></div>
-          <div class="legend-row"><div class="dot dis"></div><span>Disruption</span></div>
-          <div class="legend-row"><div class="dot biz"></div><span>Your business</span></div>
+        <div id="biz-pulse">
+          <div class="core"></div>
+          <div class="ring1"></div>
+          <div class="ring2"></div>
+        </div>
+        <div class="map-hud">
+          <div class="hud-block">
+            <div class="hud-title">Legend</div>
+            <div class="hud-row"><div class="hud-dot opp"></div>Opportunity event</div>
+            <div class="hud-row"><div class="hud-dot dis"></div>Disruption</div>
+            <div class="hud-row"><div class="hud-dot biz"></div>Café Roncesvalles</div>
+          </div>
+          <div class="hud-block">
+            <div class="hud-title">Coordinates</div>
+            <div class="hud-row" id="hud-coords" style="font-size:0.55rem;color:var(--muted)">43.6488 N · 79.4162 W</div>
+          </div>
         </div>
       </div>
-      <div class="event-pills" id="event-pills"></div>
+
+      <div class="event-ticker" id="event-ticker"></div>
     </div>
 
-    <!-- ── Panel 2: Signal Forecast ── -->
+    <!-- ── SIGNAL: Forecast ── -->
     <div class="panel">
-      <div class="panel-header">
-        <div>
-          <div class="panel-title">Signal — Revenue Forecast</div>
-          <div class="panel-subtitle">Hourly · 80% CI · Marquee vs generic baseline</div>
+      <div class="ph">
+        <div class="ph-left">
+          <div class="ph-label">SIGNAL — Revenue Forecast</div>
+          <div class="ph-sub">Hourly · 80% CI · Marquee vs industry baseline · 7d</div>
         </div>
       </div>
-      <div class="forecast-wrap">
-        <div class="stats-row">
-          <div class="stat-chip">
-            <div class="val" style="color:var(--green)">+30%</div>
-            <div class="key">FIFA lift (June 4)</div>
-            <div class="delta">conf. 91%</div>
+
+      <div class="fc-wrap">
+        <div class="fc-stats">
+          <div class="fc-stat">
+            <div class="key">FIFA Lift · Jun 4</div>
+            <div class="val">+30%</div>
+            <div class="sub">Conf 91% · Major Sporting XL</div>
           </div>
-          <div class="stat-chip">
-            <div class="val">$9,140</div>
-            <div class="key">7-day Marquee forecast</div>
-            <div class="delta">vs $8,180 generic (+11.7%)</div>
+          <div class="fc-stat">
+            <div class="key">7-Day Forecast</div>
+            <div class="val neutral">$9,140</div>
+            <div class="sub">vs $8,180 generic (+11.7%)</div>
           </div>
-          <div class="stat-chip">
-            <div class="val" style="color:var(--red)">−15%</div>
-            <div class="key">Road closure (June 1)</div>
-            <div class="delta">conf. 84%</div>
+          <div class="fc-stat">
+            <div class="key">Road Closure · Jun 1</div>
+            <div class="val neg">−15%</div>
+            <div class="sub">Conf 84% · Queen St W</div>
           </div>
         </div>
-        <div class="chart-container">
+        <div class="fc-chart-area">
           <canvas id="forecast-chart"></canvas>
         </div>
-        <div class="insight-strip">
-          <strong>Revenue up 30%</strong> on FIFA World Cup day (June 4), peak window 15:00–20:00.
-          Major Sporting events → <strong>+31% avg lift</strong> (conf 91%). Customer mix shift: Portuguese-speaking locals + event crowd.
+        <div class="fc-insight">
+          <b>Jun 4 @ 17:00</b> — Revenue up <b>+30%</b> on FIFA day (Portugal vs Morocco, BMO Field 1.1km).
+          Marquee vs generic: <b>+18pp edge</b>. Customer mix: Portuguese-speaking locals + stadium crowd.
+          Peak window 15:00–20:00. <b>Confidence: 91%.</b>
         </div>
       </div>
     </div>
 
-    <!-- ── Panel 3: Cue Phone Mockup ── -->
+    <!-- ── CUE: Phone Mockup ── -->
     <div class="panel">
-      <div class="panel-header">
-        <div>
-          <div class="panel-title">Cue — Marketing Assets</div>
-          <div class="panel-subtitle">Culturally-aware vs generic AI</div>
+      <div class="ph">
+        <div class="ph-left">
+          <div class="ph-label">CUE — Marketing Intelligence</div>
+          <div class="ph-sub">Nemotron · Portuguese register · Instagram</div>
         </div>
       </div>
-      <div class="phones-wrap">
-        <div class="phones-row">
-          <div class="phone-col">
-            <div class="phone-label marquee">Marquee</div>
-            <div class="phone-frame" id="marquee-phone">
-              <div class="phone-notch"></div>
-              <div class="phone-screen" style="background:linear-gradient(160deg,#DC143C 0%,#8B0000 45%,#1a5c1a 100%)">
-                <div class="ig-header">
-                  <div class="avatar marquee-av">CR</div>
-                  <div class="ig-meta">
-                    <div class="ig-name">Café Roncesvalles</div>
-                    <div class="ig-time">Instagram · just now</div>
-                  </div>
-                </div>
-                <div class="lang-badge">🇵🇹 Português — Roncesvalles (34%)</div>
-                <div class="ig-post-text">Portugal joga hoje! ⚽🔥 Celebre conosco — pastéis frescos, café forte e ambiente incrível no nosso café. Vamos juntos!</div>
-                <div class="ig-tags">#PortugalVsMarrocos #FIFAWorldCup #Roncesvalles #CaféTO</div>
-                <div class="char-bar"><div class="char-fill" style="width:92%"></div></div>
-                <div class="char-count">138 / 150 chars</div>
+
+      <div class="cue-wrap">
+        <div class="phone-hero-label">MARQUEE OUTPUT</div>
+
+        <!-- Hero Marquee phone -->
+        <div class="phone-frame-hero">
+          <div class="phone-notch"></div>
+          <div class="phone-screen-hero" style="background:linear-gradient(165deg,#8B0000 0%,#a01010 30%,#1a4a1a 75%,#0d2e0d 100%)">
+            <div class="ig-row">
+              <div class="av" style="background:linear-gradient(135deg,#1a4a1a,#0d2e0d)">CR</div>
+              <div>
+                <div class="ig-biz">Café Roncesvalles</div>
+                <div class="ig-when">Instagram · just now</div>
               </div>
             </div>
-          </div>
-
-          <div class="vs-divider">VS</div>
-
-          <div class="phone-col">
-            <div class="phone-label">Generic AI</div>
-            <div class="phone-frame">
-              <div class="phone-notch"></div>
-              <div class="phone-screen" style="background:linear-gradient(135deg,#374151 0%,#6b7280 100%)">
-                <div class="ig-header">
-                  <div class="avatar generic-av">CR</div>
-                  <div class="ig-meta">
-                    <div class="ig-name">Café Roncesvalles</div>
-                    <div class="ig-time">Instagram · just now</div>
-                  </div>
-                </div>
-                <div style="height:24px"></div>
-                <div class="ig-post-text" style="color:#d1d5db">Big game tonight! Come watch with us. Food and drinks available. 🏟️</div>
-                <div class="ig-tags" style="color:#9ca3af">#WorldCup #Toronto</div>
-                <div class="char-bar"><div class="char-fill generic" style="width:46%"></div></div>
-                <div class="char-count">68 / 150 chars</div>
-              </div>
+            <div class="lang-badge">🇵🇹 PORTUGUÊS — RONCESVALLES 34%</div>
+            <div class="ig-copy">
+              Portugal joga hoje! ⚽🔥 Celebre conosco — pastéis frescos, café forte e um ambiente incrível. Vamos juntos torcer pela seleção!
             </div>
+            <div class="ig-tags">#PortugalVsMarrocos #FIFAWorldCup #Roncesvalles #CaféTO #Toronto2026</div>
+            <div class="char-track"><div class="char-fill-nv" style="width:94%"></div></div>
+            <div class="char-txt">141 / 150 chars</div>
           </div>
         </div>
 
-        <div class="cue-insights">
-          <div class="ci-title">Cue Ops Brief — 48h Window</div>
-          <div class="ci-row"><span class="ci-icon">👥</span> June 4: 5 front-of-house staff, 15:00–21:00 shift (vs 3 baseline)</div>
-          <div class="ci-row"><span class="ci-icon">📦</span> Pre-bake 200 pastéis de nata, stock Sagres beer × 8 cases</div>
-          <div class="ci-row"><span class="ci-icon">🕐</span> Extend hours to 21:30 — last fans exit BMO Field ~20:45</div>
-          <div class="ci-row"><span class="ci-icon">📋</span> Sidewalk patio permit opportunity flagged (+$1,500 est.)</div>
+        <!-- Generic comparison -->
+        <div class="generic-strip">
+          <div class="gs-label">Generic AI — same prompt</div>
+          <div class="gs-text">Big game tonight! Come watch with us. Food and drinks available. 🏟️</div>
+          <div class="gs-tags">#WorldCup #Toronto</div>
         </div>
 
+        <!-- Ops brief -->
+        <div class="ops-brief">
+          <div class="ob-title">48h Ops Brief</div>
+          <div class="ob-row"><span class="ob-icon">▸</span>Jun 4: 5 staff · 15:00–21:30 (vs 3 baseline)</div>
+          <div class="ob-row"><span class="ob-icon">▸</span>Pre-bake 200 pastéis · stock Sagres ×8 cases</div>
+          <div class="ob-row"><span class="ob-icon">▸</span>Extend close to 21:30 — stadium empties ~20:45</div>
+          <div class="ob-row"><span class="ob-icon">▸</span>WhatsApp community blast: 18:00 day-of</div>
+        </div>
+
+        <!-- Permit -->
         <div class="permit-card">
           <div class="pc-title">Permit Opportunity</div>
-          <div class="pc-body">Temporary sidewalk café extension — apply 3 weeks before June 4 via toronto.ca/permits</div>
-          <div class="pc-rev">Est. +$1,200–$2,000 on event day</div>
+          <div class="pc-body">Sidewalk café extension · apply 3 weeks prior · toronto.ca/permits</div>
+          <div class="pc-rev">EST. +$1,200–$2,000</div>
         </div>
       </div>
     </div>
 
-  </div>
-</div>
+  </div><!-- .panels -->
+</div><!-- .app -->
 
 <script src="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js"></script>
 <script src="https://unpkg.com/deck.gl@8.9.35/dist.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script>
-// ── Demo data ──────────────────────────────────────────────────────────────
-
-const BIZ = { lat: 43.6488, lng: -79.4162, name: 'Café Roncesvalles' };
+// ── Constants ──────────────────────────────────────────────────────────────
+const BIZ   = { lat: 43.6488, lng: -79.4162 };
+const BMO   = { lat: 43.6333, lng: -79.4167 };
+const NV    = [118, 185, 0];
+const DANG  = [178, 34, 34];
 
 const EVENTS = [
-  { name: 'FIFA WC — Portugal vs Morocco',    type: 'major_sporting',    lat: 43.6333, lng: -79.4167, bubble: 1450, opp: true,  score: 9.2, tier: 'XL', date: '2026-06-04' },
-  { name: 'Toronto FC vs Charlotte FC',        type: 'major_sporting',    lat: 43.6333, lng: -79.4167, bubble: 1150, opp: true,  score: 7.8, tier: 'L',  date: '2026-05-30' },
-  { name: 'Doors Open Toronto',               type: 'cultural_festival', lat: 43.6536, lng: -79.3922, bubble:  750, opp: true,  score: 5.4, tier: 'M',  date: '2026-05-31' },
-  { name: 'Queen St W Road Restriction',      type: 'road_restriction',  lat: 43.6429, lng: -79.4297, bubble:  350, opp: false, score: 0,   tier: 'XS', date: '2026-06-01' },
-  { name: 'Film Permit: King St W',           type: 'film_permit',       lat: 43.6438, lng: -79.4003, bubble:  200, opp: false, score: 0,   tier: 'XS', date: '2026-06-02' },
+  { name:'FIFA WC — Portugal vs Morocco', type:'major_sporting',    lat:43.6333, lng:-79.4167, bubble:1450, opp:true,  score:9.2, tier:'XL', date:'2026-06-04' },
+  { name:'Toronto FC vs Charlotte FC',    type:'major_sporting',    lat:43.6333, lng:-79.4167, bubble:1150, opp:true,  score:7.8, tier:'L',  date:'2026-05-30' },
+  { name:'Doors Open Toronto',            type:'cultural_festival', lat:43.6536, lng:-79.3922, bubble:750,  opp:true,  score:5.4, tier:'M',  date:'2026-05-31' },
+  { name:'Queen St W Road Restriction',   type:'road_restriction',  lat:43.6429, lng:-79.4297, bubble:350,  opp:false, score:0,   tier:'XS', date:'2026-06-01' },
+  { name:'Film Permit: King St W',        type:'film_permit',       lat:43.6438, lng:-79.4003, bubble:200,  opp:false, score:0,   tier:'XS', date:'2026-06-02' },
 ];
 
-// ── Foot traffic points for HexagonLayer ─────────────────────────────────
-function jitter(lat, lng, n, spread) {
+// ── Foot traffic point cloud ───────────────────────────────────────────────
+function scatter(lat, lng, n, spread) {
   const pts = [];
   for (let i = 0; i < n; i++) {
     const a = Math.random() * 2 * Math.PI;
-    const r = Math.random() * spread;
-    pts.push({ position: [lng + r * Math.cos(a) * 0.012, lat + r * Math.sin(a) * 0.008] });
+    const r = Math.pow(Math.random(), 0.5) * spread;
+    pts.push({ position: [lng + r * Math.cos(a) * 0.010, lat + r * Math.sin(a) * 0.007] });
   }
   return pts;
 }
+
 const footTraffic = [
-  ...jitter(43.6333, -79.4167, 180, 0.7),  // BMO Field cluster
-  ...jitter(43.6488, -79.4162, 90, 0.3),   // business neighbourhood
-  ...jitter(43.6536, -79.3922, 80, 0.5),   // Doors Open / downtown
-  ...jitter(43.6550, -79.3850, 60, 0.4),   // downtown core
+  ...scatter(43.6333, -79.4167, 320, 0.55),  // BMO Field — dominant tower
+  ...scatter(43.6320, -79.4180, 80,  0.20),  // BMO approach
+  ...scatter(43.6488, -79.4162, 80,  0.25),  // café neighbourhood
+  ...scatter(43.6450, -79.4200, 50,  0.30),  // Roncesvalles corridor
+  ...scatter(43.6536, -79.3922, 60,  0.35),  // Doors Open / AGO
+  ...scatter(43.6560, -79.3860, 40,  0.28),  // downtown fringe
 ];
 
-// ── Map setup ─────────────────────────────────────────────────────────────
+// ── Initial view: zoomed into Toronto West ─────────────────────────────────
+const INIT_VIEW = {
+  longitude: -79.422,
+  latitude:  43.637,
+  zoom:      13.2,
+  pitch:     62,
+  bearing:   -18,
+};
+
+// ── MapLibre basemap ───────────────────────────────────────────────────────
 const map = new maplibregl.Map({
-  container: 'basemap',
-  style: 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json',
-  center: [BIZ.lng, BIZ.lat],
-  zoom: 12.2,
-  pitch: 48,
-  bearing: -12,
-  interactive: false,
+  container:        'basemap',
+  style:            'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json',
+  center:           [INIT_VIEW.longitude, INIT_VIEW.latitude],
+  zoom:             INIT_VIEW.zoom,
+  pitch:            INIT_VIEW.pitch,
+  bearing:          INIT_VIEW.bearing,
+  interactive:      false,
   attributionControl: false,
 });
 
-// ── Deck.gl layers ────────────────────────────────────────────────────────
-const { Deck, ScatterplotLayer, HexagonLayer } = deck;
+// ── Deck.gl ────────────────────────────────────────────────────────────────
+const { Deck, ScatterplotLayer, HexagonLayer, WebMercatorViewport } = deck;
 
-const deckInstance = new Deck({
+let currentViewState = { ...INIT_VIEW };
+const pulseEl = document.getElementById('biz-pulse');
+
+function updatePulsePos(vs) {
+  const canvas = document.getElementById('deck-canvas');
+  if (!canvas) return;
+  try {
+    const vp = new WebMercatorViewport({
+      ...vs,
+      width:  canvas.clientWidth,
+      height: canvas.clientHeight,
+    });
+    const [px, py] = vp.project([BIZ.lng, BIZ.lat]);
+    pulseEl.style.left = px + 'px';
+    pulseEl.style.top  = py + 'px';
+  } catch(_) {}
+}
+
+const deckInst = new Deck({
   canvas: 'deck-canvas',
-  width: '100%',
+  width:  '100%',
   height: '100%',
-  initialViewState: {
-    longitude: BIZ.lng,
-    latitude: BIZ.lat,
-    zoom: 12.2,
-    pitch: 48,
-    bearing: -12,
-    transitionDuration: 0,
-  },
+  initialViewState: INIT_VIEW,
   controller: true,
   onViewStateChange: ({ viewState }) => {
+    currentViewState = viewState;
     map.jumpTo({
-      center: [viewState.longitude, viewState.latitude],
-      zoom: viewState.zoom,
+      center:  [viewState.longitude, viewState.latitude],
+      zoom:    viewState.zoom,
       bearing: viewState.bearing,
-      pitch: viewState.pitch,
+      pitch:   viewState.pitch,
     });
+    updatePulsePos(viewState);
+    document.getElementById('hud-coords').textContent =
+      `${viewState.latitude.toFixed(4)} N · ${Math.abs(viewState.longitude).toFixed(4)} W`;
   },
   layers: [
     new HexagonLayer({
-      id: 'hex',
-      data: footTraffic,
-      getPosition: d => d.position,
-      radius: 120,
-      elevationScale: 28,
-      extruded: true,
-      pickable: false,
-      opacity: 0.55,
+      id:             'hex',
+      data:           footTraffic,
+      getPosition:    d => d.position,
+      radius:         85,
+      elevationScale: 110,
+      extruded:       true,
+      pickable:       false,
+      opacity:        0.72,
       colorRange: [
-        [0, 80, 150, 180],
-        [0, 120, 200, 200],
-        [30, 180, 220, 210],
-        [80, 230, 180, 220],
-        [150, 255, 150, 230],
-        [240, 255, 100, 240],
+        [10,  30,  10,  180],
+        [20,  60,  0,   200],
+        [40, 100,  0,   210],
+        [70, 145,  0,   220],
+        [100, 170, 0,   230],
+        [118, 185, 0,   245],
       ],
+      material: {
+        ambient:    0.35,
+        diffuse:    0.8,
+        shininess:  32,
+        specularColor: [118, 185, 0],
+      },
     }),
+    // Opportunity bubble rings
     new ScatterplotLayer({
-      id: 'bubbles',
-      data: EVENTS.filter(e => e.opp),
-      getPosition: d => [d.lng, d.lat],
-      getRadius: d => d.bubble,
-      radiusUnits: 'meters',
-      getFillColor: d => [74, 222, 128, 22],
-      getLineColor: [74, 222, 128, 180],
-      stroked: true,
-      filled: true,
+      id:             'opp-bubbles',
+      data:           EVENTS.filter(e => e.opp),
+      getPosition:    d => [d.lng, d.lat],
+      getRadius:      d => d.bubble,
+      radiusUnits:    'meters',
+      getFillColor:   [118, 185, 0, 14],
+      getLineColor:   [118, 185, 0, 120],
+      stroked:        true,
+      filled:         true,
       lineWidthMinPixels: 1.5,
     }),
+    // Disruption bubble rings
     new ScatterplotLayer({
-      id: 'disruption-bubbles',
-      data: EVENTS.filter(e => !e.opp),
-      getPosition: d => [d.lng, d.lat],
-      getRadius: d => d.bubble,
-      radiusUnits: 'meters',
-      getFillColor: [248, 113, 113, 18],
-      getLineColor: [248, 113, 113, 150],
-      stroked: true,
-      filled: true,
+      id:             'dis-bubbles',
+      data:           EVENTS.filter(e => !e.opp),
+      getPosition:    d => [d.lng, d.lat],
+      getRadius:      d => d.bubble,
+      radiusUnits:    'meters',
+      getFillColor:   [178, 34, 34, 12],
+      getLineColor:   [178, 34, 34, 100],
+      stroked:        true,
+      filled:         true,
       lineWidthMinPixels: 1.5,
     }),
+    // Event center dots
     new ScatterplotLayer({
-      id: 'events-dots',
-      data: EVENTS,
+      id:          'event-dots',
+      data:        EVENTS,
       getPosition: d => [d.lng, d.lat],
-      getRadius: 60,
+      getRadius:   55,
       radiusUnits: 'meters',
-      getFillColor: d => d.opp ? [74, 222, 128, 230] : [248, 113, 113, 230],
-      stroked: false,
-    }),
-    new ScatterplotLayer({
-      id: 'biz-dot',
-      data: [BIZ],
-      getPosition: d => [d.lng, d.lat],
-      getRadius: 80,
-      radiusUnits: 'meters',
-      getFillColor: [249, 115, 22, 255],
-      stroked: true,
-      getLineColor: [255, 255, 255, 200],
-      lineWidthMinPixels: 2,
+      getFillColor: d => d.opp ? [118, 185, 0, 220] : [200, 50, 50, 200],
+      stroked:     false,
     }),
   ],
+  onAfterRender: () => updatePulsePos(currentViewState),
 });
 
-// ── Event pills ────────────────────────────────────────────────────────────
-const pillsEl = document.getElementById('event-pills');
+// Position pulse on load
+setTimeout(() => updatePulsePos(INIT_VIEW), 400);
+
+// ── Event ticker pills ─────────────────────────────────────────────────────
+const ticker = document.getElementById('event-ticker');
 EVENTS.forEach(e => {
-  const pill = document.createElement('div');
-  pill.className = 'epill ' + (e.opp ? 'opp' : 'dis');
-  pill.textContent = e.name;
-  pillsEl.appendChild(pill);
+  const t = document.createElement('div');
+  t.className = 'etag ' + (e.opp ? 'opp' : 'dis');
+  t.textContent = e.name;
+  ticker.appendChild(t);
 });
 
-// ── Signal forecast chart ──────────────────────────────────────────────────
+// ── Forecast data ──────────────────────────────────────────────────────────
 function buildForecast() {
-  // 7 days, operating hours only (Mon–Fri 7–20, Sat 8–19, Sun 8–18)
-  const days = [
-    { date: '2026-05-30', dow: 6, open: 8,  close: 19, label: 'Sat 5/30' },
-    { date: '2026-05-31', dow: 0, open: 8,  close: 18, label: 'Sun 5/31' },
-    { date: '2026-06-01', dow: 1, open: 7,  close: 20, label: 'Mon 6/1'  },
-    { date: '2026-06-02', dow: 2, open: 7,  close: 20, label: 'Tue 6/2'  },
-    { date: '2026-06-03', dow: 3, open: 7,  close: 20, label: 'Wed 6/3'  },
-    { date: '2026-06-04', dow: 4, open: 7,  close: 20, label: 'Thu 6/4'  },
-    { date: '2026-06-05', dow: 5, open: 7,  close: 20, label: 'Fri 6/5'  },
+  const schedule = [
+    { date:'2026-05-30', dow:6, open:8,  close:19, label:'SAT 5/30' },
+    { date:'2026-05-31', dow:0, open:8,  close:18, label:'SUN 5/31' },
+    { date:'2026-06-01', dow:1, open:7,  close:20, label:'MON 6/1'  },
+    { date:'2026-06-02', dow:2, open:7,  close:20, label:'TUE 6/2'  },
+    { date:'2026-06-03', dow:3, open:7,  close:20, label:'WED 6/3'  },
+    { date:'2026-06-04', dow:4, open:7,  close:20, label:'THU 6/4'  },
+    { date:'2026-06-05', dow:5, open:7,  close:20, label:'FRI 6/5'  },
   ];
-
-  // Event effects by date
   const effects = {
-    '2026-05-30': { hours: [17,18,19], lift: 0.22, name: 'Toronto FC' },
-    '2026-05-31': { hours: [10,11,12,13,14,15,16], lift: 0.18, name: 'Doors Open' },
-    '2026-06-01': { hours: [7,8,9,10,11,12,13,14,15,16,17,18,19], lift: -0.15, name: 'Road Closure' },
-    '2026-06-04': { hours: [15,16,17,18,19], lift: 0.31, name: 'FIFA WC' },
+    '2026-05-30': { hours:[17,18,19],                lift: 0.22 },
+    '2026-05-31': { hours:[10,11,12,13,14,15,16],   lift: 0.18 },
+    '2026-06-01': { hours:[7,8,9,10,11,12,13,14,15,16,17,18,19], lift:-0.15 },
+    '2026-06-04': { hours:[15,16,17,18,19],          lift: 0.31 },
   };
+  const hw = {7:.5,8:.9,9:1.2,10:1.3,11:1.1,12:1.4,13:1.3,14:1.0,15:.9,16:.95,17:1.1,18:1.05,19:.7};
+  const db = {0:178,1:158,2:163,3:168,4:172,5:182,6:248};
 
-  // Hourly shape weights (normalized)
-  const hourWeights = { 7:0.5, 8:0.9, 9:1.2, 10:1.3, 11:1.1, 12:1.4, 13:1.3, 14:1.0, 15:0.9, 16:0.95, 17:1.1, 18:1.05, 19:0.7, 20:0.3 };
-  const dayBase = { 0:180, 1:160, 2:165, 3:170, 4:175, 5:185, 6:250 }; // $ avg for this dow
-
-  const labels = [];
-  const predicted = [];
-  const lower80 = [];
-  const upper80 = [];
-  const generic = [];
-  const eventWindows = []; // {x, color, label}
-
-  let idx = 0;
-  const eventWindowRanges = [];
-
-  days.forEach(day => {
+  const labels=[], pred=[], lo80=[], hi80=[], gen=[], evWindows=[];
+  let idx=0;
+  schedule.forEach(day => {
     const eff = effects[day.date] || null;
     for (let h = day.open; h < day.close; h++) {
-      const w = hourWeights[h] || 0.8;
-      const base = dayBase[day.dow] * w;
-      const std = base * 0.10;
-      let lift = 0;
-      if (eff && eff.hours.includes(h)) lift = eff.lift;
-      const pred = base * (1 + lift);
-      const gen = base * (1 + (lift > 0 ? 0.12 : 0));
-
-      labels.push(h === day.open ? day.label : (h % 3 === 0 ? `${h}:00` : ''));
-      predicted.push(+pred.toFixed(1));
-      lower80.push(+(pred - 1.282 * std).toFixed(1));
-      upper80.push(+(pred + 1.282 * std).toFixed(1));
-      generic.push(+gen.toFixed(1));
-
-      if (eff && eff.hours.includes(h)) {
-        eventWindows.push({ x: idx, color: lift > 0 ? 'rgba(74,222,128,0.08)' : 'rgba(248,113,113,0.08)', label: eff.name });
-      }
+      const w    = hw[h] || 0.8;
+      const base = db[day.dow] * w;
+      const std  = base * 0.095;
+      const lift = (eff && eff.hours.includes(h)) ? eff.lift : 0;
+      const p    = base * (1 + lift);
+      const g    = base * (1 + (lift > 0 ? 0.12 : 0));
+      labels.push(h === day.open ? day.label : (h % 4 === 0 ? `${h}h` : ''));
+      pred.push(+p.toFixed(1));
+      lo80.push(+(p - 1.282*std).toFixed(1));
+      hi80.push(+(p + 1.282*std).toFixed(1));
+      gen.push(+g.toFixed(1));
+      if (eff && eff.hours.includes(h))
+        evWindows.push({ x: idx, positive: lift > 0 });
       idx++;
     }
   });
-
-  return { labels, predicted, lower80, upper80, generic, eventWindows };
+  return { labels, pred, lo80, hi80, gen, evWindows };
 }
 
 const fd = buildForecast();
 
-// Combine lower80 / upper80 into fill dataset pattern
+// Custom CI + event window plugins
 const ciPlugin = {
-  id: 'ciShade',
+  id: 'ci',
   beforeDatasetsDraw(chart) {
-    const { ctx, chartArea: { left, right, top, bottom }, scales: { x, y } } = chart;
-    const ds = chart.data.datasets;
-    const lIdx = ds.findIndex(d => d.id === 'lower80');
-    const uIdx = ds.findIndex(d => d.id === 'upper80');
+    const { ctx } = chart;
+    const lIdx = chart.data.datasets.findIndex(d => d.id === 'lo80');
+    const uIdx = chart.data.datasets.findIndex(d => d.id === 'hi80');
     if (lIdx < 0 || uIdx < 0) return;
     const lMeta = chart.getDatasetMeta(lIdx);
     const uMeta = chart.getDatasetMeta(uIdx);
     ctx.save();
     ctx.beginPath();
-    uMeta.data.forEach((pt, i) => { i === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y); });
-    lMeta.data.slice().reverse().forEach(pt => ctx.lineTo(pt.x, pt.y));
+    uMeta.data.forEach((pt, i) => i === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y));
+    [...lMeta.data].reverse().forEach(pt => ctx.lineTo(pt.x, pt.y));
     ctx.closePath();
-    ctx.fillStyle = 'rgba(96,165,250,0.12)';
+    ctx.fillStyle = 'rgba(118,185,0,0.09)';
     ctx.fill();
     ctx.restore();
   },
 };
 
-// Event window highlight plugin
-const eventBgPlugin = {
-  id: 'eventBg',
+const evBgPlugin = {
+  id: 'evBg',
   beforeDatasetsDraw(chart) {
     const { ctx, chartArea, scales: { x } } = chart;
-    fd.eventWindows.forEach(({ x: xi, color }) => {
-      if (xi >= x.ticks.length) return;
+    const step = x.width / fd.labels.length;
+    fd.evWindows.forEach(({ x: xi, positive }) => {
       try {
         const px = x.getPixelForValue(xi);
-        const step = x.width / fd.labels.length;
         ctx.save();
-        ctx.fillStyle = color;
-        ctx.fillRect(px - step / 2, chartArea.top, step, chartArea.bottom - chartArea.top);
+        ctx.fillStyle = positive
+          ? 'rgba(118,185,0,0.07)'
+          : 'rgba(178,34,34,0.07)';
+        ctx.fillRect(px - step/2, chartArea.top, step, chartArea.bottom - chartArea.top);
         ctx.restore();
-      } catch (_) {}
+      } catch(_) {}
     });
   },
 };
 
-Chart.register(ciPlugin, eventBgPlugin);
+Chart.register(ciPlugin, evBgPlugin);
 
-const forecastCtx = document.getElementById('forecast-chart').getContext('2d');
-new Chart(forecastCtx, {
+const fCtx = document.getElementById('forecast-chart').getContext('2d');
+new Chart(fCtx, {
   type: 'line',
   data: {
     labels: fd.labels,
     datasets: [
+      { id:'hi80', data:fd.hi80, borderColor:'transparent', pointRadius:0, tension:0.4, fill:false },
+      { id:'lo80', data:fd.lo80, borderColor:'transparent', pointRadius:0, tension:0.4, fill:false },
       {
-        id: 'upper80',
-        data: fd.upper80,
-        borderColor: 'transparent',
-        pointRadius: 0,
-        tension: 0.4,
-        fill: false,
+        id:'gen', label:'Generic baseline',
+        data: fd.gen,
+        borderColor: 'rgba(55,75,90,0.6)',
+        borderDash: [6,5], borderWidth: 1.5,
+        pointRadius: 0, tension: 0.4, fill: false,
       },
       {
-        id: 'lower80',
-        data: fd.lower80,
-        borderColor: 'transparent',
+        id:'pred', label:'Marquee forecast',
+        data: fd.pred,
+        borderColor: '#76B900',
+        borderWidth: 2.5,
         pointRadius: 0,
-        tension: 0.4,
-        fill: false,
-      },
-      {
-        id: 'generic',
-        label: 'Generic baseline',
-        data: fd.generic,
-        borderColor: 'rgba(148,163,184,0.4)',
-        borderDash: [5, 4],
-        borderWidth: 1.5,
-        pointRadius: 0,
-        tension: 0.4,
-        fill: false,
-      },
-      {
-        id: 'predicted',
-        label: 'Marquee forecast',
-        data: fd.predicted,
-        borderColor: '#60a5fa',
-        borderWidth: 2,
-        pointRadius: 0,
-        pointHoverRadius: 4,
-        tension: 0.4,
-        fill: false,
+        pointHoverRadius: 5,
+        pointHoverBackgroundColor: '#76B900',
+        tension: 0.4, fill: false,
       },
     ],
   },
   options: {
     responsive: true,
     maintainAspectRatio: false,
-    animation: { duration: 800 },
-    interaction: { mode: 'index', intersect: false },
+    animation: { duration: 900, easing: 'easeInOutQuart' },
+    interaction: { mode:'index', intersect:false },
     plugins: {
       legend: {
-        display: true,
-        position: 'top',
-        align: 'end',
+        display: true, position:'top', align:'end',
         labels: {
-          color: '#64748b',
-          font: { size: 10 },
-          boxWidth: 14,
-          boxHeight: 2,
+          color: '#243646',
+          font: { family: 'JetBrains Mono', size: 9 },
+          boxWidth: 16, boxHeight: 2,
           filter: item => item.datasetIndex >= 2,
         },
       },
       tooltip: {
-        backgroundColor: '#0e1420',
-        borderColor: '#1e2a3a',
+        backgroundColor: '#05090e',
+        borderColor: '#101e2a',
         borderWidth: 1,
-        titleColor: '#e2e8f0',
-        bodyColor: '#94a3b8',
-        padding: 8,
+        titleColor: '#76B900',
+        bodyColor: '#a8c0cc',
+        titleFont: { family:'JetBrains Mono', size:10 },
+        bodyFont:  { family:'JetBrains Mono', size:10 },
+        padding: 10,
         callbacks: {
           label: ctx => {
-            if (ctx.dataset.id === 'upper80' || ctx.dataset.id === 'lower80') return null;
+            if (['hi80','lo80'].includes(ctx.dataset.id)) return null;
             return ` ${ctx.dataset.label}: $${ctx.parsed.y.toFixed(0)}`;
           },
         },
@@ -688,20 +874,20 @@ new Chart(forecastCtx, {
     },
     scales: {
       x: {
-        grid: { color: 'rgba(30,42,58,0.7)' },
+        grid: { color:'rgba(16,30,42,0.9)', lineWidth:1 },
         ticks: {
-          color: '#475569',
-          font: { size: 9 },
+          color: '#243646',
+          font: { family:'JetBrains Mono', size:8 },
           maxRotation: 0,
           autoSkip: true,
-          maxTicksLimit: 20,
+          maxTicksLimit: 18,
         },
       },
       y: {
-        grid: { color: 'rgba(30,42,58,0.7)' },
+        grid: { color:'rgba(16,30,42,0.9)', lineWidth:1 },
         ticks: {
-          color: '#475569',
-          font: { size: 9 },
+          color: '#243646',
+          font: { family:'JetBrains Mono', size:8 },
           callback: v => `$${v}`,
         },
       },
