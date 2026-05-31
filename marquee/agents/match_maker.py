@@ -9,9 +9,7 @@ from __future__ import annotations
 import json
 import re
 
-import anthropic
-
-from marquee.config import settings
+from marquee.agents.llm import complete
 from marquee.models import (
     BusinessProfile,
     CorrelationProfile,
@@ -24,8 +22,6 @@ def run_match_maker(
     profile: BusinessProfile,
     event_scan: EventScannerResult,
 ) -> MatchMakerResult:
-    client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
-
     event_lines = [
         f"- {e.name} ({e.event_type}, {int(e.distance_meters or 0)}m away)"
         for e in event_scan.events[:15]
@@ -75,13 +71,7 @@ Return ONLY valid JSON:
   "summary": "One paragraph demand outlook for the next 14 days for this specific business"
 }}"""
 
-    response = client.messages.create(
-        model=settings.model,
-        max_tokens=2048,
-        messages=[{"role": "user", "content": prompt}],
-    )
-
-    text = response.content[0].text if response.content else ""
+    text = complete(prompt)
     data = _parse_json(text)
 
     correlations = []

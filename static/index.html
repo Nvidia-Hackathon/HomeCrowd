@@ -1,391 +1,184 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Marquee — Business Onboarding</title>
-  <style>
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      background: #0a0a0a;
-      color: #f0f0f0;
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: flex-start;
-      padding: 48px 24px;
-    }
-    header { text-align: center; margin-bottom: 48px; }
-    header h1 { font-size: 2.4rem; font-weight: 700; letter-spacing: -0.5px; }
-    header h1 span { color: #f97316; }
-    header p { color: #888; margin-top: 8px; font-size: 1rem; max-width: 480px; }
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Homecrowd — Your home-field advantage for every event in the city</title>
+<link rel="icon" type="image/png" href="/static/assets/homecrowd-logo.png">
+<link rel="stylesheet" href="/static/css/theme.css">
+<style>
+  .landing { min-height: 100vh; display: flex; flex-direction: column; position: relative; overflow: hidden; }
 
-    .card {
-      background: #141414;
-      border: 1px solid #222;
-      border-radius: 12px;
-      padding: 32px;
-      width: 100%;
-      max-width: 560px;
-    }
+  /* soft pastel gradient blobs behind the hero */
+  .blobs { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+  .blob { position: absolute; border-radius: 50%; filter: blur(70px); opacity: .55; }
+  .blob.b1 { width: 520px; height: 520px; background: var(--coral);      top: -160px; left: -120px; }
+  .blob.b2 { width: 480px; height: 480px; background: var(--periwinkle);  top: -120px; right: -140px; opacity:.5;}
+  .blob.b3 { width: 560px; height: 560px; background: var(--mint);        bottom: -260px; left: 18%; opacity:.45;}
+  .blob.b4 { width: 420px; height: 420px; background: var(--yellow);      bottom: -200px; right: 6%; opacity:.5;}
 
-    label { display: block; font-size: 0.85rem; color: #aaa; margin-bottom: 6px; }
+  /* faint confetti dots */
+  .dots { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
+  .dots span { position: absolute; width: 10px; height: 10px; border-radius: 50%; opacity: .5; }
 
-    #business-search {
-      width: 100%;
-      padding: 12px 16px;
-      border-radius: 8px;
-      border: 1px solid #333;
-      background: #1a1a1a;
-      color: #f0f0f0;
-      font-size: 1rem;
-      outline: none;
-      transition: border-color 0.15s;
-    }
-    #business-search:focus { border-color: #f97316; }
+  .hero { position: relative; z-index: 2; flex: 1; display: grid; place-items: center; padding: 60px 32px; }
+  .hero-inner { max-width: 760px; text-align: center; }
+  .hero-mark { width: 92px; height: 92px; margin: 0 auto 26px; filter: drop-shadow(0 12px 26px rgba(43,43,43,0.12)); }
+  .hero-eyebrow {
+    display: inline-flex; align-items:center; gap:8px;
+    background: #fff; border:1px solid var(--line); box-shadow: var(--shadow-xs);
+    padding: 8px 16px; border-radius: var(--r-pill);
+    font-size: 13px; font-weight: 600; color: var(--ink-soft); margin-bottom: 26px;
+  }
+  .hero-eyebrow .dot { width:8px; height:8px; border-radius:50%; background:var(--mint-deep); box-shadow:0 0 0 4px var(--mint-soft);}
+  .hero h1 { font-size: clamp(38px, 6vw, 62px); font-weight: 600; letter-spacing: -0.03em; line-height: 1.08; }
+  .hero h1 .grad {
+    background: linear-gradient(95deg, var(--coral-deep), var(--yellow) 38%, var(--mint-deep) 70%, var(--peri-deep));
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .hero .lede { font-size: 19px; color: var(--ink-soft); margin: 24px auto 0; max-width: 600px; text-wrap: pretty; }
+  .hero .cta-row { margin-top: 38px; display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
+  .btn-lg { font-size: 17px; padding: 16px 32px; }
 
-    #selected-info {
-      margin-top: 16px;
-      padding: 12px 16px;
-      background: #1a1a1a;
-      border: 1px solid #2a2a2a;
-      border-radius: 8px;
-      font-size: 0.85rem;
-      color: #bbb;
-      display: none;
-    }
-    #selected-info.visible { display: block; }
-    #selected-info strong { color: #f0f0f0; display: block; margin-bottom: 4px; }
+  /* trio cards */
+  .trio { position: relative; z-index: 2; padding: 0 32px 64px; }
+  .trio-grid { max-width: 980px; margin: 0 auto; display: grid; grid-template-columns: repeat(3,1fr); gap: 20px; }
+  .trio-card {
+    background: #fff; border: 1px solid var(--line); border-radius: var(--r-lg);
+    box-shadow: var(--shadow-sm); padding: 24px; text-align: left;
+    transition: transform .3s var(--ease), box-shadow .3s var(--ease);
+  }
+  .trio-card:hover { transform: translateY(-4px); box-shadow: var(--shadow-md); }
+  .trio-glyph { width: 44px; height: 44px; border-radius: var(--r-md); display:grid; place-items:center; color:#fff; margin-bottom: 16px; }
+  .trio-glyph svg { width: 22px; height: 22px; }
+  .trio-card h3 { font-size: 18px; }
+  .trio-card .k { font-size: 12px; font-weight:600; letter-spacing:.12em; text-transform:uppercase; color:var(--muted); margin-bottom: 4px; }
+  .trio-card p { color: var(--muted); font-size: 14px; margin-top: 8px; }
 
-    button[type="submit"] {
-      margin-top: 20px;
-      width: 100%;
-      padding: 14px;
-      border-radius: 8px;
-      border: none;
-      background: #f97316;
-      color: #fff;
-      font-size: 1rem;
-      font-weight: 600;
-      cursor: pointer;
-      transition: background 0.15s, opacity 0.15s;
-    }
-    button[type="submit"]:hover { background: #ea6a0a; }
-    button[type="submit"]:disabled { opacity: 0.5; cursor: not-allowed; }
+  .foot-note { text-align:center; color: var(--faint); font-size: 13px; padding-bottom: 36px; position: relative; z-index:2;}
 
-    #status {
-      margin-top: 24px;
-      font-size: 0.85rem;
-      color: #888;
-      text-align: center;
-      display: none;
-    }
-    #status.visible { display: block; }
+  /* Hero "analyze my business" search */
+  .hero-search {
+    margin: 34px auto 0; max-width: 640px; display: flex; gap: 10px;
+    background: #fff; border: 1px solid var(--line); border-radius: var(--r-lg, 18px);
+    box-shadow: var(--shadow-md); padding: 10px; flex-wrap: wrap;
+  }
+  .hero-search input {
+    flex: 1; min-width: 220px; border: none; outline: none; background: transparent;
+    font-family: var(--font); font-size: 16px; color: var(--ink); padding: 12px 14px;
+  }
+  .hero-search input::placeholder { color: var(--muted); }
+  .hero-search .btn-lg { white-space: nowrap; }
+  .hero .cta-row { margin-top: 18px; }
+  /* fallback if theme.css doesn't define .btn-ghost */
+  .btn-ghost { background: transparent; border: none; color: var(--ink-soft); font-weight: 600; }
+  .btn-ghost:hover { color: var(--ink); }
 
-    /* Results */
-    #results { margin-top: 32px; width: 100%; max-width: 760px; display: none; }
-    #results.visible { display: block; }
-
-    .section {
-      background: #141414;
-      border: 1px solid #222;
-      border-radius: 12px;
-      padding: 24px 28px;
-      margin-bottom: 16px;
-    }
-    .section h2 {
-      font-size: 0.75rem;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-      color: #f97316;
-      margin-bottom: 12px;
-    }
-    .section h3 { font-size: 1.1rem; margin-bottom: 6px; color: #f0f0f0; }
-    .section p { color: #aaa; font-size: 0.9rem; line-height: 1.6; }
-    .pill-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-    .pill {
-      padding: 4px 10px;
-      border-radius: 20px;
-      background: #1f1f1f;
-      border: 1px solid #2a2a2a;
-      font-size: 0.8rem;
-      color: #ccc;
-    }
-    .pill.highlight { border-color: #f97316; color: #f97316; }
-
-    .action-list { list-style: none; }
-    .action-list li {
-      padding: 10px 0;
-      border-bottom: 1px solid #1f1f1f;
-      display: flex;
-      align-items: flex-start;
-      gap: 10px;
-      font-size: 0.88rem;
-      color: #ccc;
-    }
-    .action-list li:last-child { border-bottom: none; }
-    .badge {
-      flex-shrink: 0;
-      font-size: 0.7rem;
-      font-weight: 600;
-      padding: 2px 7px;
-      border-radius: 4px;
-      text-transform: uppercase;
-    }
-    .badge.high { background: #7f1d1d; color: #fca5a5; }
-    .badge.medium { background: #1e3a5f; color: #93c5fd; }
-    .badge.low { background: #1a2e1a; color: #86efac; }
-
-    .post-card {
-      background: #1a1a1a;
-      border: 1px solid #2a2a2a;
-      border-radius: 8px;
-      padding: 14px 16px;
-      margin-bottom: 10px;
-      font-size: 0.88rem;
-    }
-    .post-card .platform {
-      font-size: 0.7rem;
-      font-weight: 700;
-      text-transform: uppercase;
-      color: #888;
-      margin-bottom: 6px;
-    }
-    .post-card .content { color: #e0e0e0; line-height: 1.5; }
-    .post-card .tags { color: #6366f1; margin-top: 6px; font-size: 0.8rem; }
-
-    .error { color: #f87171; background: #1f0f0f; border: 1px solid #7f1d1d; border-radius: 8px; padding: 14px 16px; font-size: 0.9rem; }
-  </style>
+  @media (max-width: 760px){ .trio-grid { grid-template-columns: 1fr; } .hero-search { flex-direction: column; } }
+</style>
 </head>
 <body>
-  <header>
-    <h1><span>Marquee</span></h1>
-    <p>Toronto runs on 8,000 events a year. We're the analytics team for the businesses that don't have one.</p>
-  </header>
-
-  <div class="card">
-    <form id="onboard-form">
-      <label for="business-search">Search for your business</label>
-      <input
-        id="business-search"
-        type="text"
-        placeholder="e.g. Jimmy's Coffee, 1234 Queen St W…"
-        autocomplete="off"
-      />
-      <input type="hidden" id="place-id" />
-
-      <div id="selected-info">
-        <strong id="selected-name"></strong>
-        <span id="selected-address"></span>
-      </div>
-
-      <button type="submit" id="submit-btn" disabled>Run Marquee Analysis</button>
-    </form>
-    <div id="status">Running all 5 agents… this takes ~45 seconds.</div>
+<div class="landing">
+  <div class="blobs">
+    <div class="blob b1"></div><div class="blob b2"></div>
+    <div class="blob b3"></div><div class="blob b4"></div>
   </div>
+  <div class="dots" id="dots"></div>
 
-  <div id="results"></div>
+  <!-- nav -->
+  <nav class="nav" style="background:transparent;border-bottom:none;">
+    <div class="container">
+      <a class="brand" href="/onboard">
+        <img src="/static/assets/homecrowd-logo.png" alt="Homecrowd logo">
+        <span class="name"><b>homecrowd</b></span>
+      </a>
+      <div class="nav-links">
+        <a class="nav-link active" href="/onboard">Home</a>
+        <a class="nav-link" href="/">Dashboard</a>
+      </div>
+    </div>
+  </nav>
 
-  <script>
-    let selectedPlaceId = null;
+  <!-- hero -->
+  <section class="hero">
+    <div class="hero-inner reveal">
+      <img class="hero-mark" src="/static/assets/homecrowd-logo.png" alt="">
+      <div class="hero-eyebrow"><span class="dot"></span> Local-first intelligence for Toronto small business</div>
+      <h1>Your <span class="grad">home-field advantage</span> for every event in the city.</h1>
+      <p class="lede">Big chains have analytics teams for every festival, match and film shoot. Homecrowd is that team — for the corner café.</p>
+      <form class="hero-search" id="hero-search" autocomplete="off">
+        <input id="hero-biz-input" type="text" placeholder="Enter your business name — e.g. Sam James Coffee Bar" aria-label="Business name" />
+        <button class="btn btn-primary btn-lg" type="submit">Analyze my business
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        </button>
+      </form>
+      <div class="cta-row">
+        <a class="btn btn-ghost btn-lg" href="/">Or explore the demo dashboard →</a>
+      </div>
+    </div>
+  </section>
 
-    function initAutocomplete() {
-      const input = document.getElementById("business-search");
-      const autocomplete = new google.maps.places.Autocomplete(input, {
-        types: ["establishment"],
-        componentRestrictions: { country: "ca" },
-        fields: ["place_id", "name", "formatted_address"],
-      });
+  <!-- trio -->
+  <section class="trio">
+    <div class="trio-grid">
+      <div class="trio-card reveal" data-d="1">
+        <div class="trio-glyph" style="background:var(--periwinkle)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11Z"/><circle cx="12" cy="10" r="2.4"/></svg>
+        </div>
+        <div class="k">Pulse</div>
+        <h3>What's coming</h3>
+        <p>Detects festivals, matches, film shoots and closures near your door — 14 days out.</p>
+      </div>
+      <div class="trio-card reveal" data-d="2">
+        <div class="trio-glyph" style="background:var(--mint-deep)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-5 4 4 8-9"/><path d="M21 7v5h-5"/></svg>
+        </div>
+        <div class="k">Signal</div>
+        <h3>What it means for you</h3>
+        <p>Forecasts how each event lifts <em>your</em> revenue — not a generic city average.</p>
+      </div>
+      <div class="trio-card reveal" data-d="3">
+        <div class="trio-glyph" style="background:var(--coral)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l4 4L19 6"/><path d="M3 18h6"/></svg>
+        </div>
+        <div class="k">Cue</div>
+        <h3>What to do about it</h3>
+        <p>Generates the staffing, inventory and marketing plan to capitalize — ready to use.</p>
+      </div>
+    </div>
+  </section>
 
-      autocomplete.addListener("place_changed", () => {
-        const place = autocomplete.getPlace();
-        if (!place.place_id) return;
+  <div class="foot-note reveal">Hackathon demo · Café Roncesvalles, Toronto</div>
+</div>
 
-        selectedPlaceId = place.place_id;
-        document.getElementById("place-id").value = place.place_id;
-        document.getElementById("selected-name").textContent = place.name;
-        document.getElementById("selected-address").textContent = place.formatted_address;
-        document.getElementById("selected-info").classList.add("visible");
-        document.getElementById("submit-btn").disabled = false;
-      });
+<script>
+  // "Analyze my business" → hand off to the dashboard, which runs Scout.
+  document.getElementById('hero-search').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const name = document.getElementById('hero-biz-input').value.trim();
+    if (!name) return;
+    window.location.href = '/?analyze=' + encodeURIComponent(name);
+  });
+
+  // confetti dots
+  (function(){
+    const colors = ['var(--coral)','var(--yellow)','var(--mint)','var(--periwinkle)'];
+    const wrap = document.getElementById('dots'); let html='';
+    for (let i=0;i<26;i++){
+      const c = colors[i%4];
+      const x = Math.random()*100, y = Math.random()*100, s = 6+Math.random()*8;
+      html += `<span style="left:${x}%;top:${y}%;width:${s}px;height:${s}px;background:${c};opacity:${0.18+Math.random()*0.25}"></span>`;
     }
-
-    document.getElementById("onboard-form").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      if (!selectedPlaceId) return;
-
-      const btn = document.getElementById("submit-btn");
-      const status = document.getElementById("status");
-      const results = document.getElementById("results");
-
-      btn.disabled = true;
-      btn.textContent = "Running…";
-      status.classList.add("visible");
-      results.classList.remove("visible");
-      results.innerHTML = "";
-
-      try {
-        const res = await fetch("/api/onboard", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ place_id: selectedPlaceId }),
-        });
-
-        if (!res.ok) {
-          const err = await res.json();
-          throw new Error(err.detail || "Server error");
-        }
-
-        const data = await res.json();
-        renderResults(data);
-      } catch (err) {
-        results.innerHTML = `<div class="error">Error: ${err.message}</div>`;
-        results.classList.add("visible");
-      } finally {
-        btn.disabled = false;
-        btn.textContent = "Run Marquee Analysis";
-        status.classList.remove("visible");
-      }
+    wrap.innerHTML = html;
+  })();
+  // reveal on load with stagger (+ safety net for frozen-animation envs)
+  window.addEventListener('load',()=>{
+    document.querySelectorAll('.reveal').forEach((el,i)=>{
+      const d = el.dataset.d ? (+el.dataset.d)*90 : i*70;
+      setTimeout(()=>el.classList.add('in'), 120 + d);
+      setTimeout(()=>{ if(parseFloat(getComputedStyle(el).opacity)<0.9){ el.style.transition='none'; el.style.opacity='1'; el.style.transform='none'; } }, 120 + d + 900);
     });
-
-    function pill(text, highlight = false) {
-      return `<span class="pill${highlight ? " highlight" : ""}">${text}</span>`;
-    }
-
-    function renderResults(d) {
-      const b = d.business;
-      const es = d.event_scan;
-      const mm = d.match_maker;
-      const df = d.demand_forecast;
-      const ops = d.ops_plan;
-      const mk = d.marketing;
-
-      let html = "";
-
-      // Business Profile
-      html += `
-        <div class="section">
-          <h2>Business Profile</h2>
-          <h3>${b.name}</h3>
-          <p style="margin-bottom:8px">${b.address}</p>
-          ${b.description ? `<p>${b.description}</p>` : ""}
-          ${b.target_demographic ? `<p style="margin-top:8px;color:#888">Target: ${b.target_demographic}</p>` : ""}
-          ${b.typical_busy_periods.length ? `
-            <div class="pill-list" style="margin-top:12px">
-              ${b.typical_busy_periods.map(p => pill(p)).join("")}
-            </div>` : ""}
-        </div>`;
-
-      // Event Scanner
-      const allEvents = [...(es.events || []), ...(es.disruptions || [])];
-      html += `
-        <div class="section">
-          <h2>Event Scanner — 14-Day Forward Calendar</h2>
-          ${es.events.length === 0 && es.disruptions.length === 0
-            ? `<p>No events or disruptions found within ${es.radius_meters}m.</p>`
-            : `<div class="pill-list">
-                ${es.events.map(ev =>
-                  pill(`${ev.name}${ev.start_date ? " · " + fmtDate(ev.start_date) : ""} · ${Math.round(ev.distance_meters || 0)}m`, true)
-                ).join("")}
-                ${es.disruptions.map(d =>
-                  pill(`⚠ ${d.name} · ${Math.round(d.distance_meters || 0)}m`)
-                ).join("")}
-               </div>`
-          }
-        </div>`;
-
-      // Match Maker
-      html += `
-        <div class="section">
-          <h2>Match Maker — Demand Correlations</h2>
-          <p>${mm.summary}</p>
-          ${mm.top_opportunities.length ? `
-            <div class="pill-list" style="margin-top:12px">
-              ${mm.top_opportunities.map(o => pill(o, true)).join("")}
-            </div>` : ""}
-          ${!mm.pos_data_connected ? `<p style="margin-top:12px;color:#555;font-size:0.8rem">📊 Connect your POS to upgrade confidence from category priors to your actual sales history.</p>` : ""}
-        </div>`;
-
-      // Demand Forecast
-      html += `
-        <div class="section">
-          <h2>Demand Forecast — Next 14 Days</h2>
-          <p>${df.summary}</p>
-          ${df.peak_windows.length ? `
-            <p style="margin-top:12px;font-size:0.8rem;color:#888;margin-bottom:6px">PEAK WINDOWS</p>
-            <div class="pill-list">${df.peak_windows.map(w => pill(w, true)).join("")}</div>` : ""}
-          ${df.low_windows.length ? `
-            <p style="margin-top:12px;font-size:0.8rem;color:#888;margin-bottom:6px">LOW WINDOWS</p>
-            <div class="pill-list">${df.low_windows.map(w => pill(w)).join("")}</div>` : ""}
-          ${df.key_dates.length ? `
-            <p style="margin-top:12px;font-size:0.8rem;color:#888;margin-bottom:6px">KEY DATES</p>
-            <ul class="action-list">
-              ${df.key_dates.map(k => `
-                <li>
-                  <span class="badge high">${k.expected_lift || ""}</span>
-                  <span><strong>${k.date}</strong> — ${k.event}<br/><span style="color:#666">${k.action}</span></span>
-                </li>`).join("")}
-            </ul>` : ""}
-        </div>`;
-
-      // Ops Planner
-      html += `
-        <div class="section">
-          <h2>Operations Brief</h2>
-          <h3 style="color:#f97316;font-size:1rem">${ops.headline}</h3>
-          ${ops.staffing_note ? `<p style="margin-top:10px">${ops.staffing_note}</p>` : ""}
-          ${ops.inventory_note ? `<p style="margin-top:6px">${ops.inventory_note}</p>` : ""}
-          ${ops.actions.length ? `
-            <p style="margin-top:16px;font-size:0.8rem;color:#888;margin-bottom:8px">ACTION LIST</p>
-            <ul class="action-list">
-              ${ops.actions.map(a => `
-                <li>
-                  <span class="badge ${a.priority}">${a.priority}</span>
-                  <span>${a.action}${a.deadline ? ` <span style="color:#555">· by ${a.deadline}</span>` : ""}</span>
-                </li>`).join("")}
-            </ul>` : ""}
-          ${ops.permit_opportunities.length ? `
-            <p style="margin-top:16px;font-size:0.8rem;color:#888;margin-bottom:6px">PERMIT OPPORTUNITIES</p>
-            ${ops.permit_opportunities.map(p => `<p style="color:#a3a3a3;font-size:0.85rem;margin-top:4px">📋 ${p}</p>`).join("")}` : ""}
-        </div>`;
-
-      // Marketing Mate
-      html += `
-        <div class="section">
-          <h2>Marketing Mate — ${mk.target_event}</h2>
-          ${mk.tone_rationale ? `<p style="color:#888;margin-bottom:16px">${mk.tone_rationale}</p>` : ""}
-          ${mk.posts.map(p => `
-            <div class="post-card">
-              <div class="platform">${p.platform}</div>
-              <div class="content">${p.content}</div>
-              ${p.hashtags.length ? `<div class="tags">${p.hashtags.join(" ")}</div>` : ""}
-            </div>`).join("")}
-          ${mk.in_store_offers.length ? `
-            <p style="margin-top:12px;font-size:0.8rem;color:#888;margin-bottom:6px">IN-STORE OFFERS</p>
-            ${mk.in_store_offers.map(o => `<p style="color:#a3a3a3;font-size:0.85rem;margin-top:4px">🏷 ${o}</p>`).join("")}` : ""}
-        </div>`;
-
-      const container = document.getElementById("results");
-      container.innerHTML = html;
-      container.classList.add("visible");
-      container.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
-
-    function fmtDate(iso) {
-      try {
-        return new Date(iso).toLocaleDateString("en-CA", { month: "short", day: "numeric" });
-      } catch { return iso; }
-    }
-  </script>
-
-  <!-- Replace YOUR_GOOGLE_MAPS_API_KEY below -->
-  <script
-    src="https://maps.googleapis.com/maps/api/js?key=YOUR_GOOGLE_MAPS_API_KEY&libraries=places&callback=initAutocomplete"
-    async
-    defer
-  ></script>
+  });
+</script>
 </body>
 </html>

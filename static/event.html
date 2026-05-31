@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Event Impact — Marquee</title>
+<link href="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css" rel="stylesheet">
+<link href="/static/css/theme.css" rel="stylesheet">
+<style>
+  body { background: var(--surface); }
+
+  /* ── Top bar ───────────────────────────────────────────────── */
+  .topbar {
+    position: sticky; top: 0; z-index: 50;
+    height: 60px; display: flex; align-items: center; gap: 16px;
+    padding: 0 28px;
+    background: rgba(255,255,255,0.86);
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--line);
+  }
+  .back-link {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-size: 14px; font-weight: 500; color: var(--muted);
+    padding: 7px 14px; border-radius: var(--r-pill);
+    border: 1.5px solid var(--line-2); background: #fff;
+    transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease);
+  }
+  .back-link:hover { color: var(--ink); border-color: var(--ink); }
+  .topbar .tb-biz { font-weight: 600; font-size: 15px; }
+  .topbar .tb-sep { color: var(--faint); }
+
+  .wrap { max-width: var(--maxw); margin: 0 auto; padding: 28px 28px 60px; }
+
+  /* ── Header ────────────────────────────────────────────────── */
+  .ev-head { margin-bottom: 24px; }
+  .ev-title { font-size: 34px; font-weight: 700; letter-spacing: -0.02em; margin-top: 12px; }
+  .ev-meta { color: var(--muted); font-size: 15px; margin-top: 6px; }
+
+  .stat-row { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 20px; }
+  .stat {
+    flex: 1; min-width: 150px;
+    background: #fff; border: 1px solid var(--line); border-radius: var(--r-lg);
+    padding: 16px 18px; box-shadow: var(--shadow-xs);
+  }
+  .stat .k { font-size: 12px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+  .stat .v { font-size: 26px; font-weight: 700; margin-top: 4px; letter-spacing: -0.02em; }
+  .stat .s { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+  .stat.up   .v { color: var(--mint-deep); }
+  .stat.down .v { color: var(--coral-deep); }
+
+  /* ── 3D scene ──────────────────────────────────────────────── */
+  .stage {
+    position: relative; height: 460px; border-radius: var(--r-xl);
+    overflow: hidden; border: 1px solid var(--line-2);
+    box-shadow: var(--shadow-md); background: #0c1018; margin-bottom: 28px;
+  }
+  #scene-base, #scene-deck { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #scene-deck { z-index: 2; }
+  .maplibregl-ctrl-bottom-right, .maplibregl-ctrl-bottom-left { display:none!important; }
+
+  .callouts {
+    position: absolute; left: 18px; top: 18px; z-index: 5;
+    display: flex; flex-direction: column; gap: 8px; max-width: 320px;
+  }
+  .callout {
+    display: flex; align-items: flex-start; gap: 10px;
+    background: rgba(16,20,28,0.78); color: #f2f4f7;
+    border: 1px solid rgba(255,255,255,0.10); border-radius: var(--r-md);
+    padding: 10px 13px; font-size: 13px; line-height: 1.45;
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    opacity: 0; transform: translateX(-10px);
+    transition: opacity .5s var(--ease), transform .5s var(--ease);
+  }
+  .callout.in { opacity: 1; transform: none; }
+  .callout .num {
+    flex: none; width: 22px; height: 22px; border-radius: 50%;
+    display: grid; place-items: center; font-size: 12px; font-weight: 700;
+    background: var(--coral); color: #fff;
+  }
+  .callout b { font-weight: 600; }
+  .scene-legend {
+    position: absolute; right: 16px; bottom: 14px; z-index: 5;
+    display: flex; gap: 14px; font-size: 12px; color: #d6dae0;
+    background: rgba(16,20,28,0.7); padding: 8px 12px; border-radius: var(--r-pill);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  }
+  .scene-legend .lg { display: inline-flex; align-items: center; gap: 6px; }
+  .scene-legend .sw { width: 10px; height: 10px; border-radius: 3px; }
+
+  /* ── Action plan (cuOpt) ───────────────────────────────────── */
+  .grid { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 24px; align-items: start; }
+  @media (max-width: 880px) { .grid { grid-template-columns: 1fr; } .stage { height: 380px; } }
+
+  .section { margin-bottom: 16px; }
+  .section h3 { font-size: 17px; margin-bottom: 6px; }
+  .section p { color: var(--ink-soft); font-size: 15px; }
+
+  .ops-card { position: sticky; top: 78px; }
+  .ops-card .panel-title { font-size: 20px; }
+
+  /* Live budget sliders */
+  .ops-sliders { background: var(--mint-soft); border-radius: var(--r-md); padding: 14px 16px; margin-bottom: 6px; }
+  .slider-row { margin-bottom: 10px; }
+  .slider-row:last-of-type { margin-bottom: 6px; }
+  .slider-row label { display: block; font-size: 12.5px; color: var(--ink-soft); margin-bottom: 5px; }
+  .slider-row label b { color: var(--mint-deep); font-weight: 700; }
+  .slider-row input[type=range] {
+    width: 100%; height: 5px; border-radius: 999px; appearance: none; -webkit-appearance: none;
+    background: #cfe7da; outline: none; cursor: pointer;
+  }
+  .slider-row input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%;
+    background: var(--mint-deep); border: 2px solid #fff; box-shadow: var(--shadow-sm); cursor: pointer;
+  }
+  .slider-row input[type=range]::-moz-range-thumb {
+    width: 18px; height: 18px; border-radius: 50%; background: var(--mint-deep); border: 2px solid #fff; cursor: pointer;
+  }
+  .resolve-status { font-size: 12px; color: var(--muted); min-height: 16px; }
+  .resolve-status .ok { color: var(--mint-deep); font-weight: 700; }
+  .resolve-status .err { color: var(--coral-deep); }
+  .resolve-status .spin {
+    display: inline-block; width: 11px; height: 11px; border: 2px solid #bcdccb; border-top-color: var(--mint-deep);
+    border-radius: 50%; animation: spin .7s linear infinite; vertical-align: -1px; margin-right: 3px;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #stat-cap-v.flash { animation: capflash .6s var(--ease); }
+  @keyframes capflash { 0% { color: var(--mint-deep); transform: scale(1.12); } 100% { transform: scale(1); } }
+  .ops-block { margin-top: 18px; }
+  .ops-block .lbl { font-size: 12px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+  .ops-line { display: flex; justify-content: space-between; align-items: baseline; padding: 7px 0; border-bottom: 1px dashed var(--line); font-size: 14.5px; }
+  .ops-line:last-child { border-bottom: none; }
+  .ops-line .q { font-weight: 600; }
+  .binding {
+    margin-top: 18px; padding: 14px 16px; border-radius: var(--r-md);
+    background: var(--mint-soft); color: #2f6a4f; font-size: 14px; line-height: 1.5;
+  }
+  .binding b { color: var(--mint-deep); }
+  .solver-tag { font-size: 11.5px; color: var(--faint); margin-top: 10px; }
+  .model-tag { font-size: 11.5px; color: var(--faint); }
+
+  .loading, .errbox { padding: 60px 0; text-align: center; color: var(--muted); }
+  .errbox { color: var(--coral-deep); }
+
+  /* ── NVIDIA acceleration strip ─────────────────────────────── */
+  .accel-strip {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
+    margin-top: 36px; padding: 14px 18px;
+    background: #0c1018; border-radius: var(--r-lg); color: #d6dae0;
+    border: 1px solid rgba(255,255,255,0.08);
+  }
+  .accel-strip .lead { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #8fd6b4; margin-right: 4px; }
+  .accel-badge {
+    display: inline-flex; align-items: center; gap: 7px;
+    font-size: 12.5px; padding: 5px 11px; border-radius: var(--r-pill);
+    background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.07);
+  }
+  .accel-badge .dot { width: 8px; height: 8px; border-radius: 50%; background: #5b6472; }
+  .accel-badge.on .dot { background: #76b900; box-shadow: 0 0 8px rgba(118,185,0,0.8); }
+  .accel-badge.on { color: #eaf6dc; }
+  .accel-badge .nm { font-weight: 600; }
+  .accel-badge .dt { color: #9aa3b0; }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <a class="back-link" id="back-link" href="/">← Dashboard</a>
+  <span class="tb-biz" id="tb-biz">—</span>
+  <span class="tb-sep">·</span>
+  <span class="text-muted" id="tb-ev">Event impact</span>
+</div>
+
+<div class="wrap">
+  <div id="content"><div class="loading">Loading event impact…</div></div>
+  <div class="accel-strip" id="accel-strip" style="display:none">
+    <span class="lead">Running on</span>
+    <span class="accel-badge"><span class="nm" id="accel-platform">NVIDIA GB10</span></span>
+    <span id="accel-badges"></span>
+  </div>
+</div>
+
+<script src="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/deck.gl@8.9.35/dist.min.js"></script>
+<script>
+const MAPTILER_API_KEY = "ms9pdg13jhZ87PARkOsf";
+const TIER_FACTOR = { S: 0.5, M: 0.75, L: 1.0, XL: 1.4 };
+const BINDING_LABEL = {
+  labour_budget: 'your labour-hour budget', inventory_budget: 'your prep / inventory budget',
+  demand: 'forecast demand (you can capture all of it)', staff_max: 'the staffing cap for your floor space',
+  staff_min: 'your minimum-staffing floor', supplier_max: 'supplier prep limits', hours_cap: 'how far you can extend hours',
+};
+const TYPE_CHIP = {
+  major_sporting:   ['chip-sporting', 'Sporting'],
+  cultural_festival:['chip-cultural', 'Cultural festival'],
+  parade:           ['chip-cultural', 'Parade'],
+  film_permit:      ['chip-film',     'Film shoot'],
+  road_restriction: ['chip-closure',  'Road closure'],
+};
+
+const params = new URLSearchParams(location.search);
+const BIZ = params.get('biz');
+const EID = params.get('id');
+
+function esc(s){ return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function fmtHours(hrs){
+  if (!hrs || !hrs.length) return '';
+  const h = [...hrs].sort((a,b)=>a-b);
+  return `${String(h[0]).padStart(2,'0')}:00–${String(h[h.length-1]+1).padStart(2,'0')}:00`;
+}
+
+async function load() {
+  const content = document.getElementById('content');
+  if (!BIZ || !EID) {
+    content.innerHTML = '<div class="errbox">Missing ?biz=&lt;id&gt;&amp;id=&lt;event_id&gt; in the URL.</div>';
+    return;
+  }
+  try {
+    const res = await fetch(`/api/signal/event/${encodeURIComponent(BIZ)}/${encodeURIComponent(EID)}`);
+    if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+    const data = await res.json();
+    render(data);
+  } catch (e) {
+    content.innerHTML = `<div class="errbox">Could not load this event.<br><small>${esc(e.message)}</small></div>`;
+  }
+}
+
+function render(d) {
+  const ev = d.event || {};
+  const ops = d.ops_plan || {};
+  const brief = (d.detail_brief || {}).sections || [];
+  const scene = d.scene_data || {};
+  const up = (ev.direction || 'uplift') === 'uplift';
+  const [chipCls, chipTxt] = TYPE_CHIP[ev.event_type] || ['chip-closure', ev.event_type || 'Event'];
+
+  document.getElementById('tb-biz').textContent = d.business_name || BIZ;
+  document.getElementById('tb-ev').textContent = ev.event_name || 'Event impact';
+  document.title = `${ev.event_name || 'Event'} — Marquee`;
+  // Preserve the originating business in the back link if it came from the dashboard.
+  document.getElementById('back-link').href = `/?biz=${encodeURIComponent(BIZ)}`;
+
+  const distTxt = ev.distance_m == null ? '—'
+    : (ev.distance_m < 1500 ? `${Math.round(ev.distance_m)} m` : `${(ev.distance_m/1000).toFixed(1)} km`);
+  const capRev = ops.expected_captured_revenue;
+
+  const sectionsHTML = brief.map(s =>
+    `<div class="section"><h3>${esc(s.title)}</h3><p>${esc(s.body)}</p></div>`
+  ).join('');
+
+  // Initial budgets the optimizer used (drive the slider start positions).
+  const lb0 = ops.labour_budget_hours || 28;
+  const ib0 = ops.inventory_budget || 400;
+
+  document.getElementById('content').innerHTML = `
+    <div class="ev-head">
+      <span class="pill ${chipCls}">${esc(chipTxt)}</span>
+      <h1 class="ev-title">${esc(ev.event_name || 'Event')}</h1>
+      <div class="ev-meta">${esc(ev.date || '')} · ${esc(d.business_name || '')} · ${esc(ev.attendance_tier || '')} crowd, ${distTxt} away</div>
+      <div class="stat-row">
+        <div class="stat ${up ? 'up':'down'}"><div class="k">Revenue lift</div><div class="v">${(ev.lift_pct>=0?'+':'')}${(ev.lift_pct ?? 0).toFixed(1)}%</div><div class="s">vs a normal day</div></div>
+        <div class="stat"><div class="k">Confidence</div><div class="v">${Math.round((ev.confidence ?? 0)*100)}%</div><div class="s">model certainty</div></div>
+        <div class="stat"><div class="k">Peak hours</div><div class="v" style="font-size:20px">${fmtHours(ev.peak_hours) || '—'}</div><div class="s">when it lands</div></div>
+        <div class="stat up" id="stat-cap"><div class="k">Capturable</div><div class="v" id="stat-cap-v">${capRev != null ? '$'+Math.round(capRev).toLocaleString() : '—'}</div><div class="s">extra sales this day</div></div>
+      </div>
+    </div>
+
+    <div class="stage">
+      <div id="scene-base"></div>
+      <canvas id="scene-deck"></canvas>
+      <div class="callouts" id="callouts"></div>
+      <div class="scene-legend">
+        <span class="lg"><span class="sw" style="background:#97DABB"></span>Your business</span>
+        <span class="lg"><span class="sw" style="background:#FD937B"></span>Event</span>
+        <span class="lg"><span class="sw" style="background:#98B7ED"></span>Crowd density</span>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div>${sectionsHTML}</div>
+      <div class="panel signal ops-card">
+        <div class="panel-head" style="margin-bottom:8px">
+          <div>
+            <div class="panel-eyebrow" style="color:var(--mint-deep)">cuOpt action plan</div>
+            <div class="panel-title">What to do</div>
+          </div>
+        </div>
+
+        <!-- Live budget sliders → re-solve the MIP on the GPU -->
+        <div class="ops-sliders">
+          <div class="slider-row">
+            <label>Labour budget <b><span id="lb-val">${lb0}</span> h</b></label>
+            <input type="range" id="lb-slider" min="8" max="64" step="2" value="${lb0}">
+          </div>
+          <div class="slider-row">
+            <label>Inventory budget <b>$<span id="ib-val">${Math.round(ib0)}</span></b></label>
+            <input type="range" id="ib-slider" min="100" max="1500" step="50" value="${Math.round(ib0)}">
+          </div>
+          <div class="resolve-status" id="resolve-status"></div>
+        </div>
+
+        <div id="ops-body"></div>
+        <div class="binding" id="ops-binding"></div>
+        <div class="solver-tag" id="ops-solver"></div>
+        <div class="model-tag">Brief: ${esc(d.detail_model || 'n/a')}</div>
+      </div>
+    </div>
+  `;
+
+  buildScene(scene, ev);
+
+  // Render the initial plan and wire the live re-solve sliders.
+  renderOpsPlan(ops);
+  wireBudgetSliders();
+}
+
+// ── cuOpt action plan rendering + live GPU re-solve ───────────────────────
+function renderOpsPlan(ops) {
+  const staff = ops.staff_by_shift || {};
+  const prep  = ops.prep_by_sku || {};
+  const staffHTML = Object.entries(staff).map(([k,v]) =>
+    `<div class="ops-line"><span>${esc(k)} block</span><span class="q">${v} staff</span></div>`).join('')
+    || '<div class="ops-line text-muted">No extra staffing required</div>';
+  const prepHTML = Object.entries(prep).filter(([,v])=>v>0).map(([k,v]) =>
+    `<div class="ops-line"><span>${esc(k.replace(/_/g,' '))}</span><span class="q">${v}×</span></div>`).join('')
+    || '<div class="ops-line text-muted">No extra prep required</div>';
+  const hoursHTML = ops.hours_extension
+    ? `<div class="ops-block"><div class="ops-line"><span>Hours extension</span><span class="q">+${ops.hours_extension}h</span></div></div>` : '';
+  document.getElementById('ops-body').innerHTML = `
+    <div class="ops-block"><div class="lbl">Staffing</div>${staffHTML}</div>
+    <div class="ops-block"><div class="lbl">Prep / inventory</div>${prepHTML}</div>
+    ${hoursHTML}`;
+
+  const binding = (ops.binding_constraints || []).map(b => BINDING_LABEL[b] || b.replace(/_/g,' '));
+  // The killer economic insight: which lever is actually limiting you.
+  const bindEl = document.getElementById('ops-binding');
+  bindEl.innerHTML = binding.length
+    ? `<b>Binding constraint: ${binding.join(', ')}.</b> That's the lever capping your capture — moving the others won't help until you raise this one.`
+    : 'The plan captures essentially all of the forecast demand — you\'re not resource-limited.';
+
+  const capRev = ops.expected_captured_revenue;
+  const capV = document.getElementById('stat-cap-v');
+  if (capV && capRev != null) {
+    capV.textContent = '$' + Math.round(capRev).toLocaleString();
+    capV.classList.remove('flash'); void capV.offsetWidth; capV.classList.add('flash');
+  }
+  document.getElementById('ops-solver').innerHTML =
+    `Solver: <b style="color:#76b900">${esc(ops.solver || 'n/a')}</b>${ops.solver==='cuopt'?' (GPU MIP)':''}` +
+    (capRev!=null ? ` · captured index ${(ops.expected_captured_revenue_index ?? 0).toFixed(1)}` : '');
+}
+
+let _resolveTimer = null;
+function wireBudgetSliders() {
+  const lb = document.getElementById('lb-slider');
+  const ib = document.getElementById('ib-slider');
+  if (!lb || !ib) return;
+  const onInput = () => {
+    document.getElementById('lb-val').textContent = lb.value;
+    document.getElementById('ib-val').textContent = ib.value;
+  };
+  const onChange = () => {
+    onInput();
+    clearTimeout(_resolveTimer);
+    _resolveTimer = setTimeout(() => resolveOps(+lb.value, +ib.value), 250);
+  };
+  lb.addEventListener('input', onInput);
+  ib.addEventListener('input', onInput);
+  lb.addEventListener('change', onChange);
+  ib.addEventListener('change', onChange);
+}
+
+async function resolveOps(labour, inventory) {
+  const status = document.getElementById('resolve-status');
+  status.innerHTML = '<span class="spin"></span> Re-solving on cuOpt (GPU)…';
+  try {
+    const url = `/api/optimize/${encodeURIComponent(BIZ)}/${encodeURIComponent(EID)}`
+      + `?labour_budget=${labour}&inventory_budget=${inventory}`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(res.status);
+    const data = await res.json();
+    renderOpsPlan(data.ops_plan || {});
+    status.innerHTML = `<span class="ok">✓</span> Re-solved · ${(data.ops_plan||{}).solver || 'n/a'}`;
+  } catch (e) {
+    status.innerHTML = '<span class="err">Re-solve failed — try again.</span>';
+  }
+}
+
+// ── deck.gl + MapLibre explanatory 3D scene ───────────────────────────────
+function buildScene(scene, ev) {
+  const biz = scene.business, event = scene.event;
+  if (!biz || !event) return;
+
+  const { Deck, ScatterplotLayer, ArcLayer, ColumnLayer } = deck;
+  const tierF = TIER_FACTOR[event.attendance_tier] || 1.0;
+  const liftMag = Math.max(0.15, Math.abs(scene.lift_pct || 0) / 30); // 0..~1
+  const within = (scene.distance_m || 0) <= (scene.reach_m || 0);
+
+  // Center between business and event so both are framed.
+  const cLng = (biz.lng + event.lng) / 2, cLat = (biz.lat + event.lat) / 2;
+  const VIEW = { longitude: cLng, latitude: cLat, zoom: 14.0, pitch: 52, bearing: -18 };
+
+  const map = new maplibregl.Map({
+    container: 'scene-base',
+    style: `https://api.maptiler.com/maps/dataviz-dark/style.json?key=${MAPTILER_API_KEY}`,
+    center: [VIEW.longitude, VIEW.latitude], zoom: VIEW.zoom, pitch: VIEW.pitch, bearing: VIEW.bearing,
+    interactive: false, attributionControl: false,
+  });
+  map.on('load', () => {
+    const layers = map.getStyle().layers || [];
+    const labelId = (layers.find(l => l.type === 'symbol' && (l.layout||{})['text-field']) || {}).id;
+    try {
+      map.addLayer({
+        id: '3d-buildings', source: 'maptiler_planet', 'source-layer': 'building',
+        type: 'fill-extrusion', minzoom: 13,
+        paint: {
+          'fill-extrusion-color': ['interpolate',['linear'],['coalesce',['get','render_height'],['get','height'],12],0,'#23262f',40,'#2c3140',120,'#363d52'],
+          'fill-extrusion-height': ['interpolate',['linear'],['zoom'],13,0,14,['coalesce',['get','render_height'],['get','height'],12]],
+          'fill-extrusion-base': ['coalesce',['get','render_min_height'],['get','min_height'],0],
+          'fill-extrusion-opacity': 0.9,
+        },
+      }, labelId);
+    } catch(e) {}
+  });
+
+  const congestion = scene.congestion || [];
+  // A handful of arcs from the densest crowd points → the business door.
+  const arcSrc = (congestion.length ? congestion : [{lat:event.lat, lng:event.lng, weight:100}])
+    .slice().sort((a,b)=>(b.weight||0)-(a.weight||0)).slice(0, 14);
+
+  const layers = [
+    // Reach ring (radius = event type's draw radius), centered on the EVENT —
+    // the business falling inside it is *why* this event lifts revenue.
+    new ScatterplotLayer({
+      id: 'reach', data: [event],
+      getPosition: d => [d.lng, d.lat], getRadius: scene.reach_m || 1300, radiusUnits: 'meters',
+      filled: true, getFillColor: [151,218,187, within ? 22 : 12],
+      stroked: true, getLineColor: within ? [95,184,147,170] : [180,180,180,120], lineWidthMinPixels: 1.5,
+    }),
+    // Crowd-density columns from the event-tagged congestion points.
+    new ColumnLayer({
+      id: 'crowd', data: congestion,
+      diskResolution: 6, radius: 38, extruded: true, elevationScale: 1,
+      getPosition: d => [d.lng, d.lat],
+      getElevation: d => (d.weight || 0) * 2.2 * liftMag + 12,
+      getFillColor: d => {
+        const w = (d.weight||0)/100;
+        return [Math.round(120+90*w), Math.round(150+50*w), Math.round(235-60*w), 165];
+      },
+    }),
+    // Foot-traffic arcs: crowd → your door, thickness scaled by lift × tier.
+    new ArcLayer({
+      id: 'flow', data: arcSrc,
+      getSourcePosition: d => [d.lng, d.lat],
+      getTargetPosition: () => [biz.lng, biz.lat],
+      getSourceColor: [152,183,237,180], getTargetColor: [253,147,123,230],
+      getWidth: d => 1 + ((d.weight||0)/100) * 5 * tierF * liftMag,
+      getHeight: 0.4,
+    }),
+    // Event marker.
+    new ScatterplotLayer({
+      id: 'ev-dot', data: [event], getPosition: d => [d.lng, d.lat],
+      getRadius: 11, radiusUnits: 'pixels', filled: true, getFillColor: [243,112,79,255],
+      stroked: true, getLineColor: [255,255,255,235], lineWidthMinPixels: 2,
+    }),
+    // Business marker (your door).
+    new ScatterplotLayer({
+      id: 'biz-dot', data: [biz], getPosition: d => [d.lng, d.lat],
+      getRadius: 12, radiusUnits: 'pixels', filled: true, getFillColor: [95,184,147,255],
+      stroked: true, getLineColor: [255,255,255,255], lineWidthMinPixels: 3,
+    }),
+  ];
+
+  new Deck({
+    canvas: 'scene-deck', width: '100%', height: '100%',
+    initialViewState: VIEW, controller: true, layers,
+    onViewStateChange: ({ viewState }) => {
+      map.jumpTo({ center: [viewState.longitude, viewState.latitude], zoom: viewState.zoom, bearing: viewState.bearing, pitch: viewState.pitch });
+    },
+  });
+
+  // Step-through callouts that explain the benefit, revealed in sequence.
+  const distTxt = scene.distance_m == null ? '' : (scene.distance_m < 1500 ? `${Math.round(scene.distance_m)} m` : `${(scene.distance_m/1000).toFixed(1)} km`);
+  const reachTxt = `${Math.round(scene.reach_m || 0)} m`;
+  const steps = [
+    `<b>${esc(event.attendance_tier || '')} crowd</b> gathering at ${esc(event.name || 'the event')}.`,
+    within
+      ? `It's <b>${distTxt}</b> from your door — inside the <b>${reachTxt}</b> draw radius for this event type, so the crowd flows past you.`
+      : `It's <b>${distTxt}</b> away — beyond the <b>${reachTxt}</b> draw radius, so only a faint share reaches you.`,
+    `Net effect: <b>${(scene.lift_pct>=0?'+':'')}${(scene.lift_pct ?? 0).toFixed(1)}%</b> revenue${fmtHours(scene.peak_hours)?`, peaking ${fmtHours(scene.peak_hours)}`:''}.`,
+  ];
+  const host = document.getElementById('callouts');
+  host.innerHTML = steps.map((t,i)=>`<div class="callout" id="co-${i}"><span class="num">${i+1}</span><span>${t}</span></div>`).join('');
+  steps.forEach((_,i)=> setTimeout(()=> document.getElementById('co-'+i)?.classList.add('in'), 350 + i*650));
+}
+
+// ── Live NVIDIA acceleration strip ────────────────────────────────────────
+async function loadAccel() {
+  try {
+    const res = await fetch('/api/nvidia');
+    if (!res.ok) return;
+    const s = await res.json();
+    document.getElementById('accel-platform').textContent = s.platform || 'NVIDIA GB10';
+    document.getElementById('accel-badges').innerHTML = (s.badges || [])
+      .filter(b => b.name !== 'NeMo Retriever' || b.active)  // hide the skipped/inactive RAG badge
+      .map(b => `<span class="accel-badge ${b.active ? 'on':''}" title="${esc(b.detail||'')}">
+          <span class="dot"></span><span class="nm">${esc(b.name)}</span>
+          <span class="dt">${b.active ? 'live' : 'CPU'}</span></span>`).join('');
+    document.getElementById('accel-strip').style.display = 'flex';
+  } catch (_) {}
+}
+
+load();
+loadAccel();
+</script>
+</body>
+</html>

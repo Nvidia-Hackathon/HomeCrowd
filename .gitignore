@@ -39,3 +39,19 @@ wheels/
 *~
 .DS_Store
 Thumbs.db
+
+# Large GPU virtualenv (6.8G of RAPIDS/cuOpt wheels — never commit)
+.venv-nvidia/
+
+# Scratch / one-off dev scripts (not part of the app)
+temp.js
+pulse_out.json
+fix_3d.py
+fix_paths.py
+fix_syntax.py
+add_loading_animation.py
+rewrite_cue.py
+rewrite_routes.py
+mock_cue.py
+port_dashboard.py
+update_dashboard.py

@@ -325,6 +325,19 @@ def generate_pos_data(
     )
     start = ref - timedelta(days=30 * months)
 
+    # Slow per-business weekly revenue drift (random walk), ±20% max. Seeded
+    # per business so each gets a distinct trajectory; it steps once per WEEK
+    # (not hourly) so it reads like a real revenue trend rather than noise. A
+    # dedicated RNG keeps the existing event/noise sampling sequence unchanged.
+    drift_rng = random.Random(9_973 + sum(ord(c) for c in business_id))
+    n_weeks = (ref - start).days // 7 + 2
+    weekly_drift: list[float] = []
+    drift_f = 1.0
+    for _ in range(n_weeks):
+        drift_f *= 1.0 + drift_rng.uniform(-0.045, 0.045)   # small weekly step
+        drift_f = max(0.80, min(1.20, drift_f))             # clamp to ±20%
+        weekly_drift.append(drift_f)
+
     records: list[dict] = []
     current = start
 
@@ -344,6 +357,12 @@ def generate_pos_data(
         seasonal = _seasonal_factor(month, cfg.seasonal_amplitude, cfg.seasonal_peak_month)
         dow_f    = _DOW_FACTOR[dow]
         base_rev = daily_b * seasonal * weights.get(hour, 0)
+
+        # Apply the slow weekly drift (random walk) so each business trends on
+        # its own trajectory instead of a flat baseline. Indexed by week offset
+        # from the start of the window.
+        week_idx = (current - start).days // 7
+        base_rev *= weekly_drift[week_idx] if week_idx < len(weekly_drift) else weekly_drift[-1]
 
         # Check historical events
         active_event_type = ""
@@ -386,3 +405,58 @@ def get_business_ids() -> list[str]:
 
 def get_business_config(business_id: str) -> BusinessConfig:
     return BUSINESSES[business_id]
+
+
+# ---------------------------------------------------------------------------
+# Revenue roll-ups (derived from the synthetic POS history)
+# ---------------------------------------------------------------------------
+
+def calculate_total_revenue(months: int = 12) -> dict[str, float]:
+    """
+    Total summed door revenue over the last *months* for every business.
+    Returns {business_id: total_revenue}.
+    """
+    totals: dict[str, float] = {}
+    for business_id in BUSINESSES:
+        records = generate_pos_data(business_id, months=months)
+        totals[business_id] = round(sum(r["revenue"] for r in records), 2)
+    return totals
+
+
+def revenue_by_month(business_id: str, months: int = 12) -> dict[str, float]:
+    """
+    Total revenue per calendar month for one business, chronologically sorted.
+    Returns {"YYYY-MM": total_revenue}.
+    """
+    records = generate_pos_data(business_id, months=months)
+    by_month: dict[str, float] = {}
+    for r in records:
+        ym = r["timestamp"][:7]                      # "YYYY-MM"
+        by_month[ym] = by_month.get(ym, 0.0) + r["revenue"]
+    return {ym: round(by_month[ym], 2) for ym in sorted(by_month)}
+
+
+def revenue_by_event_vs_baseline(business_id: str, months: int = 12) -> dict:
+    """
+    Compare revenue during event hours against ordinary (no-event) hours.
+
+    `event_hours_revenue` / `baseline_revenue` are the summed totals of each
+    bucket. `event_lift_pct` is the PER-HOUR lift — average revenue in an event
+    hour vs an ordinary hour — because event hours are far fewer than baseline
+    hours, so comparing the raw totals would understate (not measure) the lift.
+    """
+    records = generate_pos_data(business_id, months=months)
+    event_revs    = [r["revenue"] for r in records if r["is_event_hour"]]
+    baseline_revs = [r["revenue"] for r in records if not r["is_event_hour"]]
+
+    event_total    = sum(event_revs)
+    baseline_total = sum(baseline_revs)
+    event_avg    = event_total / len(event_revs) if event_revs else 0.0
+    baseline_avg = baseline_total / len(baseline_revs) if baseline_revs else 0.0
+    lift_pct = ((event_avg - baseline_avg) / baseline_avg * 100.0) if baseline_avg else 0.0
+
+    return {
+        "event_hours_revenue": round(event_total, 2),
+        "baseline_revenue":    round(baseline_total, 2),
+        "event_lift_pct":      round(lift_pct, 2),
+    }

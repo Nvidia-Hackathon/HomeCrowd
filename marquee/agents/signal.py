@@ -28,6 +28,7 @@ import argparse
 import json
 import math
 import random
+import re
 import statistics
 import sys
 from datetime import datetime, timedelta
@@ -114,6 +115,126 @@ DEMO_UPCOMING_EVENTS = [
         "attendance_tier": "M",
     },
 ]
+
+
+# ---------------------------------------------------------------------------
+# Pulse → Signal event adapter
+# ---------------------------------------------------------------------------
+# Pulse emits PulseEvent dicts (key `type`, with `end_date`, `distance_m`,
+# `attendance_tier`, `mobility_score`, but NO `event_type`/`active_hours`/
+# `duration_days`/`affects_businesses`).  Signal's forecast loop expects the
+# DEMO_UPCOMING_EVENTS shape.  This adapter bridges the two so Signal forecasts
+# against the SAME events Pulse surfaced for the business — no divergence.
+
+# Pulse event `type` → Signal event_lifts key.  Generic festivals collapse to
+# cultural_festival; construction is an access disruption like a road closure.
+_PULSE_TYPE_MAP = {
+    "major_sporting":    "major_sporting",
+    "cultural_festival": "cultural_festival",
+    "festival":          "cultural_festival",
+    "parade":            "parade",
+    "film_permit":       "film_permit",
+    "road_restriction":  "road_restriction",
+    "construction":      "road_restriction",
+}
+
+# Window of hours during which each event type meaningfully affects a business.
+# (cfg peak_hours — the sub-window that gets the extra peak-hour boost — is
+# unioned in below so the boost still lands.)
+_TYPE_ACTIVE_HOURS = {
+    "major_sporting":    list(range(14, 23)),
+    "cultural_festival": list(range(10, 19)),
+    "parade":            list(range(10, 16)),
+    "film_permit":       list(range(8, 19)),
+    "road_restriction":  list(range(7, 22)),
+}
+
+# How far each event type's foot-traffic effect realistically reaches (metres).
+# A stadium pulls crowds from much farther than a film shoot. Used to attenuate
+# the learned lift by distance so events Pulse surfaced FAR from the business
+# show ~0 impact (they still appear — they just don't move the forecast).
+_TYPE_REACH_M = {
+    "major_sporting":    2_600.0,
+    "cultural_festival": 1_900.0,
+    "parade":            1_300.0,
+    "film_permit":       500.0,
+    "road_restriction":  650.0,
+}
+
+
+def _distance_lift_scale(event_type: str, distance_m: float) -> float:
+    """Linear distance decay 1.0 (at the door) → 0.0 (at the type's reach)."""
+    reach = _TYPE_REACH_M.get(event_type, 1_300.0)
+    if distance_m <= 0:
+        return 1.0
+    return max(0.0, min(1.0, 1.0 - distance_m / reach))
+
+
+def normalize_pulse_events(
+    pulse_events: list[dict],
+    business_id: str,
+) -> list[dict]:
+    """
+    Convert Pulse event dicts into the shape Signal's forecast loop consumes.
+
+    Only forward-looking events with a concrete date survive (a forecast point
+    needs a date to attach to — Pulse road restrictions carry no date and are
+    surfaced as disruptions elsewhere).  Deduplicates by event_id.
+    """
+    cfg = BUSINESSES.get(business_id)
+    seen: set[str] = set()
+    out: list[dict] = []
+
+    for e in pulse_events or []:
+        date = e.get("date")
+        if not date:
+            continue  # no date → can't place on the hourly timeline
+        eid = str(e.get("event_id") or f"pulse-{len(out)}")
+        if eid in seen:
+            continue
+        seen.add(eid)
+
+        raw_type = e.get("type") or e.get("event_type") or "festival"
+        etype = _PULSE_TYPE_MAP.get(raw_type, "cultural_festival")
+        # Keep only event types this business actually models.
+        if cfg and etype not in cfg.event_lifts:
+            continue
+
+        # Duration from the date span when Pulse provides an end date.
+        duration = 1
+        end_date = e.get("end_date")
+        if end_date:
+            try:
+                d0 = datetime.strptime(date[:10], "%Y-%m-%d")
+                d1 = datetime.strptime(end_date[:10], "%Y-%m-%d")
+                duration = max(1, (d1 - d0).days + 1)
+            except (ValueError, TypeError):
+                duration = 1
+
+        active_hours = sorted(set(_TYPE_ACTIVE_HOURS.get(etype, list(range(10, 19)))))
+        if cfg:
+            _, _, cfg_peaks, _ = cfg.event_lifts.get(etype, (0, 0, [], ""))
+            if cfg_peaks:
+                active_hours = sorted(set(active_hours) | set(cfg_peaks))
+
+        dist = float(e.get("distance_m", 0.0) or 0.0)
+        out.append({
+            "event_id":           eid,
+            "event_name":         e.get("event_name") or "Nearby Event",
+            "event_type":         etype,
+            "date":               date[:10],
+            "duration_days":      duration,
+            "active_hours":       active_hours,
+            "affects_businesses": [business_id],  # Pulse already radius-filtered
+            "distance_m":         dist,
+            # Attenuate the learned lift by how far the event is from the door —
+            # so far/no-impact events still surface but barely move the forecast.
+            "lift_scale":         round(_distance_lift_scale(etype, dist), 3),
+            "mobility_score":     e.get("mobility_score", 0.0) or 0.0,
+            "attendance_tier":    e.get("attendance_tier", "") or "",
+        })
+
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -272,10 +393,47 @@ def build_correlation_model(
 # DNA Radar — 6-dimension profile
 # ---------------------------------------------------------------------------
 
-def compute_dna_radar(correlations: list[BusinessCorrelation]) -> dict[str, float]:
+def _seasonal_variance_score(pos_data: list[dict]) -> float:
+    """
+    Real seasonal-variance axis: how much this business's *non-event* revenue
+    swings across the calendar year.  Computed as the coefficient of variation
+    of mean monthly revenue (event hours excluded so the score reflects the
+    underlying seasonal curve, not event spikes), scaled to 0–100.
+
+    Two businesses with different seasonal_amplitude / peak_month land on
+    visibly different scores — no hardcoded constant.
+    """
+    monthly: dict[int, list[float]] = {}
+    for r in pos_data:
+        if r.get("is_event_hour") or r.get("event_type"):
+            continue
+        rev = r.get("revenue", 0.0)
+        if rev <= 0:
+            continue
+        month = datetime.fromisoformat(r["timestamp"]).month
+        monthly.setdefault(month, []).append(rev)
+
+    month_means = [statistics.mean(v) for v in monthly.values() if v]
+    if len(month_means) < 2:
+        return 0.0
+    grand = statistics.mean(month_means)
+    if grand <= 0:
+        return 0.0
+    cv = statistics.pstdev(month_means) / grand
+    # CV for these businesses runs ~0.05–0.12; ×650 spreads them across a
+    # legible 30–80 band while staying clamped to 0–100.
+    return round(min(100.0, max(0.0, cv * 650)), 1)
+
+
+def compute_dna_radar(
+    correlations: list[BusinessCorrelation],
+    pos_data: list[dict],
+) -> dict[str, float]:
     """
     Map correlation model output to the 6 DNA radar axes (0–100).
     Positive = uplift response, negative = disruption sensitivity.
+    All six axes are computed from this business's real POS-derived data —
+    none are hardcoded.
     """
     corr_map: dict[str, BusinessCorrelation] = {c.event_type: c for c in correlations}
 
@@ -285,21 +443,13 @@ def compute_dna_radar(correlations: list[BusinessCorrelation]) -> dict[str, floa
             return 0.0
         return round(min(100, max(-100, c.revenue_lift_pct * 200)), 1)
 
-    # Seasonal variance: use stdev of non-event revenues across seasons
-    # Approximated from the configuration amplitude
     return {
         "Sporting Events":      max(0.0, _score("major_sporting")),
         "Cultural Festivals":   max(0.0, _score("cultural_festival")),
         "Film Shoots":          _score("film_permit"),      # may be negative
         "Road Closures":        _score("road_restriction"), # typically negative
         "Parades":              max(0.0, _score("parade")),
-        "Seasonal Variance":    round(
-            BUSINESSES.get(
-                next((c.event_type for c in correlations), ""),
-                None
-            ) and 50.0 or 50.0,
-            1,
-        ),
+        "Seasonal Variance":    _seasonal_variance_score(pos_data),
     }
 
 
@@ -371,7 +521,10 @@ def _net_event_lift(
         if corr is None:
             continue
 
-        lift = corr.revenue_lift_pct
+        # Distance attenuation: an event Pulse surfaced far from the door barely
+        # moves this business's revenue, even if its type is normally high-lift.
+        scale = ev.get("lift_scale", 1.0)
+        lift = corr.revenue_lift_pct * scale
 
         # Peak-hour boost
         _, _, peak_hrs, _ = cfg_lifts.get(etype, (0, 0, [], ""))
@@ -383,7 +536,7 @@ def _net_event_lift(
         else:
             neg_lift += lift   # additive for disruptions
 
-        lift_std = max(lift_std, corr.revenue_lift_std_pct)
+        lift_std = max(lift_std, corr.revenue_lift_std_pct * scale)
         details.append({
             "event_id":       ev["event_id"],
             "event_name":     ev["event_name"],
@@ -391,6 +544,9 @@ def _net_event_lift(
             "lift_pct":       round(lift * 100, 1),
             "confidence":     corr.confidence,
             "attendance_tier": ev.get("attendance_tier", ""),
+            "customer_mix_shift": corr.customer_mix_shift,
+            "peak_hours":     corr.peak_hours,
+            "distance_m":     ev.get("distance_m", 0.0),
         })
 
     net = pos_lift + neg_lift
@@ -415,7 +571,15 @@ def generate_forecast(
     cfg      = BUSINESSES[business_id]
     corr_map = {c.event_type: c for c in correlations}
 
-    ref   = (reference_date or datetime.utcnow()).replace(minute=0, second=0, microsecond=0)
+    # Anchor the window to the START of the reference day (00:00), not the
+    # current hour. Otherwise an event happening TODAY can fall off the front of
+    # the window (its operating hours are already in the past) and the calendar
+    # shows days N+1..N+14 instead of N..N+13. Flooring to midnight guarantees
+    # the forecast spans exactly `days` full calendar days beginning today, so
+    # every in-window event — including today's — lands in the 14-day bar.
+    ref   = (reference_date or datetime.utcnow()).replace(
+        hour=0, minute=0, second=0, microsecond=0
+    )
     end   = ref + timedelta(days=days)
 
     # Pre-compute per-(hour, dow) std from historical data for CI calculation
@@ -461,8 +625,11 @@ def generate_forecast(
         lower_90 = max(0.0, predicted - 1.645 * total_std)
         upper_90 =          predicted + 1.645 * total_std
 
-        # Industry generic baseline: flat 12% lift when any event is active
-        industry_lift = 0.12 if active else 0.0
+        # Industry "generic tool" line: a flat city-average +12% bump, applied
+        # only to genuine OPPORTUNITY hours (net positive lift). A generic tool
+        # would not predict a boost during a disruption — earlier it added +12%
+        # even on road-closure hours, which inflated the comparison nonsensically.
+        industry_lift = 0.12 if (active and net_lift > 0) else 0.0
         generic = base_rev * (1.0 + industry_lift)
 
         # Revenue index: normalized to the average revenue for this business
@@ -519,9 +686,52 @@ def run_signal(
     print(f"[signal] {len(pos_data):,} hourly records generated", file=sys.stderr)
 
     print(f"[signal] building correlation model…", file=sys.stderr)
-    correlations = build_correlation_model(business_id, pos_data)
+    # PART 1 (NVIDIA): the cuML/scikit-learn RandomForestRegressor backend is the
+    # genuine PRIMARY path when its deps are present; on any failure (no
+    # cuml/sklearn, or a runtime error) we fall back to the hand-rolled
+    # statistical model so the pipeline never breaks and the output shape is
+    # identical.  The active path is logged honestly — never silently.
+    from marquee import perf
 
-    dna_radar = compute_dna_radar(correlations)
+    correlation_backend = "statistical"
+    with perf.timed("signal_correlation", n=len(pos_data), path="statistical") as _pt:
+        try:
+            from marquee.agents import signal_model
+
+            correlations = signal_model.build_correlation_model_ml(business_id, pos_data)
+            correlation_backend = signal_model.ml_backend() or "ml"
+        except Exception as ml_err:
+            print(
+                f"[signal] correlation model: statistical fallback "
+                f"({ml_err.__class__.__name__}: {ml_err})",
+                file=sys.stderr,
+            )
+            correlations = build_correlation_model(business_id, pos_data)
+            correlation_backend = "statistical"
+        # path = the backend that actually produced the correlations
+        # (cuml | sklearn | statistical).
+        _pt["path"] = correlation_backend
+
+    print(
+        f"[Homecrowd][signal] correlation_backend={correlation_backend}",
+        file=sys.stderr,
+    )
+
+    # Honest events-source log: Pulse-driven (the normal demo path) vs the
+    # hardcoded DEMO_UPCOMING_EVENTS fallback when Pulse surfaced nothing.
+    if upcoming_events:
+        print(
+            f"[Homecrowd][signal] events source=pulse n={len(upcoming_events)}",
+            file=sys.stderr,
+        )
+    else:
+        print(
+            f"[Homecrowd][signal] events source=demo_fallback "
+            f"n={len(DEMO_UPCOMING_EVENTS)}",
+            file=sys.stderr,
+        )
+
+    dna_radar = compute_dna_radar(correlations, pos_data)
 
     print(f"[signal] generating {days}-day forecast…", file=sys.stderr)
     forecast = generate_forecast(
@@ -531,16 +741,35 @@ def run_signal(
         reference_date=ref,
     )
 
+    # All Signal headline figures share ONE basis: the business's own forecast
+    # baseline with no nearby events (`base_revenue` per hour). This is the
+    # honest "what would you make on an ordinary week" line, and comparing the
+    # event-aware forecast against it gives a self-consistent set of numbers
+    # (the % always equals the ratio of the two dollar totals).
     if not forecast:
-        total_pred = total_generic = 0.0
+        total_pred = total_base = 0.0
     else:
-        total_pred    = sum(p.predicted_revenue for p in forecast)
-        total_generic = sum(p.generic_baseline_revenue for p in forecast)
+        total_pred = sum(p.predicted_revenue for p in forecast)
+        total_base = sum(p.base_revenue for p in forecast)
 
-    delta_pct = (
-        (total_pred - total_generic) / total_generic
-        if total_generic > 0 else 0.0
-    )
+    # Net event impact over the whole window — consistent with the two dollar
+    # totals shown beside it. Positive when opportunities outweigh disruptions,
+    # negative when a window is disruption-heavy. Over a long window this trends
+    # small (most hours are event-free); that is mathematically correct, so the
+    # eye-catching number belongs to the peak event / event-day figures below.
+    delta_pct = (total_pred - total_base) / total_base if total_base > 0 else 0.0
+
+    # The "on the days that matter" figure: lift measured ONLY over opportunity
+    # hours (net lift > 5%), against those same hours' baseline. Same basis as
+    # everything else, just scoped to event days — so it's a higher number
+    # without contradicting the whole-window totals.
+    upside = [p for p in forecast if p.event_lift_pct > 5.0]
+    if upside:
+        up_pred = sum(p.predicted_revenue for p in upside)
+        up_base = sum(p.base_revenue for p in upside)
+        opportunity_edge_pct = (up_pred - up_base) / up_base if up_base > 0 else 0.0
+    else:
+        opportunity_edge_pct = delta_pct
 
     # Find the single peak event point
     peak_point = max(forecast, key=lambda p: p.event_lift_pct, default=None)
@@ -549,13 +778,22 @@ def run_signal(
         ev = peak_point.active_events[0]
         peak_event_summary = {
             "event_name":     ev["event_name"],
+            "event_type":     ev.get("event_type", ""),
             "date":           peak_point.date,
             "peak_hour":      peak_point.hour,
+            "peak_hours":     ev.get("peak_hours", []),
             "lift_pct":       peak_point.event_lift_pct,
             "confidence":     ev["confidence"],
+            "attendance_tier": ev.get("attendance_tier", ""),
+            "customer_mix_shift": ev.get("customer_mix_shift", ""),
             "predicted_rev":  peak_point.predicted_revenue,
             "generic_rev":    peak_point.generic_baseline_revenue,
         }
+
+    # One summary row per upcoming event (deduped), INCLUDING far/low-impact
+    # ones so the panel reflects everything Pulse surfaced — they just read as
+    # "minimal impact". Built from the real forecast numbers, not hardcoded.
+    event_summaries = _build_event_summaries(forecast)
 
     # Narrative insights
     insights = _build_insights(business_id, correlations, forecast, peak_event_summary)
@@ -571,11 +809,58 @@ def run_signal(
         dna_radar=dna_radar,
         hourly_forecast=forecast,
         total_forecast_revenue=round(total_pred, 2),
-        total_generic_revenue=round(total_generic, 2),
+        # `total_generic_revenue` now carries the no-event baseline total (the
+        # field name is kept for back-compat with the dashboard/JSON contract).
+        total_generic_revenue=round(total_base, 2),
         marquee_vs_generic_delta_pct=round(delta_pct * 100, 2),
+        opportunity_edge_pct=round(opportunity_edge_pct * 100, 2),
         peak_event=peak_event_summary,
         insights=insights,
+        event_summaries=event_summaries,
     )
+
+
+def _impact_level(lift_pct: float) -> str:
+    """Bucket a forecast lift into a plain-language impact level."""
+    a = abs(lift_pct)
+    if a < 2:   return "none"
+    if a < 8:   return "low"
+    if a < 20:  return "moderate"
+    return "high"
+
+
+def _build_event_summaries(forecast: list[HourlyPoint]) -> list[dict]:
+    """
+    Collapse the forecast's per-hour active_events into one row per event, using
+    the hour where each event's |lift| peaks. Distance-attenuated lift means far
+    events land at ~0% (impact_level="none") yet still appear.
+    """
+    best: dict[str, dict] = {}
+    for p in forecast:
+        for e in p.active_events:
+            eid = e["event_id"]
+            cur = best.get(eid)
+            if cur is None or abs(e["lift_pct"]) > abs(cur["lift_pct"]):
+                best[eid] = {
+                    "event_id":           eid,
+                    "event_name":         e["event_name"],
+                    "event_type":         e.get("event_type", ""),
+                    "date":               p.date,
+                    "peak_hour":          p.hour,
+                    "peak_hours":         e.get("peak_hours", []),
+                    "lift_pct":           e["lift_pct"],
+                    "confidence":         e.get("confidence", 0.0),
+                    "attendance_tier":    e.get("attendance_tier", ""),
+                    "customer_mix_shift": e.get("customer_mix_shift", ""),
+                    "distance_m":         e.get("distance_m", 0.0),
+                }
+    summaries = list(best.values())
+    for s in summaries:
+        s["impact_level"] = _impact_level(s["lift_pct"])
+        s["direction"]    = "uplift" if s["lift_pct"] >= 0 else "disruption"
+    # Most impactful first; same-impact ties broken by date.
+    summaries.sort(key=lambda s: (-abs(s["lift_pct"]), s["date"]))
+    return summaries
 
 
 def _build_insights(
@@ -624,6 +909,446 @@ def _build_insights(
         )
 
     return lines
+
+
+# ---------------------------------------------------------------------------
+# Detailed insight — Nemotron-generated narrative (deterministic fallback)
+# ---------------------------------------------------------------------------
+
+def _fallback_event_narrative(s: dict) -> dict:
+    """Deterministic per-event explanation when the model is unavailable.
+
+    Still derived entirely from the computed numbers — not a canned string."""
+    lift = s["lift_pct"]
+    lvl  = s["impact_level"]
+    etype = (s.get("event_type") or "").replace("_", " ")
+    dist = s.get("distance_m") or 0
+    near = "right by you" if dist < 400 else (f"~{int(round(dist/100)*100)} m away" if dist < 1500 else f"{dist/1000:.1f} km away")
+    if lvl == "none":
+        narrative = (f"{s['event_name']} is a {etype} {near} — too far to move your "
+                     f"foot traffic, so we forecast no material change.")
+        ops = "No action needed for this one."
+    elif lift >= 0:
+        narrative = (f"{s['event_name']} is a {etype} {near}. We forecast a "
+                     f"+{lift:.0f}% revenue lift at {int(s['confidence']*100)}% confidence, "
+                     f"strongest around {s.get('peak_hour')}:00.")
+        ops = ("Staff up and pre-prep your top sellers." if lift >= 20
+               else "Add a little prep and a hand on the floor.")
+    else:
+        narrative = (f"{s['event_name']} is a {etype} {near}. Expect a {lift:.0f}% "
+                     f"dip at {int(s['confidence']*100)}% confidence as access tightens.")
+        ops = "Lean on delivery and walk-in; trim perishable prep."
+    if s.get("customer_mix_shift"):
+        narrative += f" Customer mix: {s['customer_mix_shift']}."
+    return {"event_id": s["event_id"], "narrative": narrative, "ops_note": ops}
+
+
+def _fallback_overall(business_name: str, totals: dict, summaries: list[dict]) -> str:
+    n = len(summaries)
+    up = sum(1 for s in summaries if s["lift_pct"] >= 8)
+    dn = sum(1 for s in summaries if s["lift_pct"] <= -8)
+    delta = totals.get("delta_pct", 0.0)
+    bits = [f"Over the next 14 days {business_name} should see "
+            f"${totals.get('forecast', 0):,.0f} versus ${totals.get('generic', 0):,.0f} "
+            f"from a generic city-average model"]
+    if delta >= 0:
+        bits.append(f", a +{delta:.1f}% edge on the days that matter")
+    bits.append(f". Of {n} nearby event{'' if n == 1 else 's'}, {up} drive real upside and "
+                f"{dn} pose access risk; the rest are too far to matter.")
+    return "".join(bits)
+
+
+def synthesize_signal_insight(
+    business_name: str,
+    event_summaries: list[dict],
+    totals: dict,
+    timeout: float = 70.0,
+) -> tuple[dict, str]:
+    """
+    Generate the detailed "what it means" brief with the local Nemotron model,
+    grounded in the REAL computed numbers (per-event lift, confidence, distance,
+    customer-mix). Returns ({overall, events:[{event_id,narrative,ops_note}]},
+    model_label). Falls back to a deterministic, number-derived template on any
+    failure so the demo never breaks — logged honestly, never silently.
+    """
+    # Only ask the model to write prose for events that actually matter — the
+    # far / no-impact ones get a deterministic, number-derived line (it's
+    # obvious and keeps the model's job small enough to finish quickly).
+    # Ask the model only for events that matter — far/no-impact ones get an
+    # obvious number-derived line. Reference each by a short token (E1, E2…) the
+    # small model can echo reliably (it mangles long ids / nested JSON).
+    top = [s for s in event_summaries if s["impact_level"] != "none"][:6]
+    if not top:
+        top = event_summaries[:3]
+    token_to_id = {}
+    lines = []
+    for i, s in enumerate(top, 1):
+        tok = f"E{i}"
+        token_to_id[tok] = s["event_id"]
+        d = s.get("distance_m") or 0
+        lines.append(
+            f"{tok}: {s['event_name']} — {s.get('event_type')}, {d:.0f}m away, "
+            f"forecast {s['lift_pct']:+.0f}% at {int(s['confidence']*100)}% confidence, "
+            f"peaks {s.get('peak_hour')}:00, customer mix: {s.get('customer_mix_shift') or 'n/a'}"
+        )
+    facts = "\n".join(lines)
+    # Line-based contract with index tokens (small models emit broken nested
+    # JSON and can't echo long ids): "OVERALL: ..." then "E1: narrative -- ops".
+    prompt = (
+        f"You advise a Toronto small business: {business_name}.\n"
+        f"Its 14-day forecast is ${totals.get('forecast',0):,.0f} vs "
+        f"${totals.get('generic',0):,.0f} for a generic model "
+        f"({totals.get('delta_pct',0):+.1f}% edge).\n"
+        f"Nearby events (already distance-adjusted):\n{facts}\n\n"
+        "Write owner-facing analysis as PLAIN TEXT lines, no markdown, no JSON.\n"
+        "First line: 'OVERALL: <2-3 sentence summary>'.\n"
+        "Then ONE line per event: '<TOKEN>: <2-3 sentences in your OWN words "
+        "explaining what it means for this business and why> -- <one concrete action>'.\n"
+        "Do NOT just repeat the stats — interpret them for the owner in your own "
+        "words, specific to THIS event and business.\n"
+        f"Use these exact tokens: {', '.join(token_to_id)}. "
+        "Format only (write your own wording, do not copy this): "
+        "'E1: <why this event moves revenue here> -- <specific action>'."
+    )
+    try:
+        from marquee.agents import llm
+        raw = llm.complete(
+            prompt,
+            system="You are a precise retail-ops analyst. Follow the line format exactly.",
+            max_tokens=1500,
+            temperature=0.3,
+            timeout=timeout,
+        )
+        overall = ""
+        by_id: dict[str, dict] = {}
+        seen_narratives: set[str] = set()   # drop byte-identical parroted dupes
+        for ln in raw.splitlines():
+            ln = ln.strip()
+            if not ln:
+                continue
+            if ln.upper().startswith("OVERALL:"):
+                # Scrub any leaked parse-handle token (E1/E2…) the model echoed
+                # into the summary — same rule as the per-event lines below, so
+                # no internal handle ever reaches the UI.
+                overall = re.sub(r"\s*\(?\bE\d+\b\)?\s*", " ",
+                                 ln.split(":", 1)[1]).strip()
+                continue
+            m = re.match(r"^[-•*\s]*(E\d+)\s*[:.\)-]\s*(.+)$", ln)
+            if not m:
+                continue
+            tok, rest = m.group(1), m.group(2).strip()
+            eid = token_to_id.get(tok)
+            if not eid:
+                continue
+            # Split narrative from action on the first '--' or '||' (NOT em-dash,
+            # which the model uses inside normal prose).
+            parts = re.split(r"\s*(?:--|\|\|)\s*", rest, maxsplit=1)
+            narrative = parts[0].strip()
+            ops = parts[1].strip() if len(parts) > 1 else ""
+            # Strip any leaked index token the model echoed inside the prose
+            # ("…cultural festival event E2 being held nearby…") — E1/E2/… are
+            # parse-only handles and must never reach the UI.
+            narrative = re.sub(r"\s*\bE\d+\b\s*", " ", narrative).strip()
+            ops       = re.sub(r"\s*\bE\d+\b\s*", " ", ops).strip()
+            # Reject lines where the model parroted stats instead of interpreting:
+            # the window dollar totals ($70,288), the generic-model line, the
+            # distance echo, or the raw "+X% at Y% confidence". Those fall back to
+            # the per-event template so every card reads distinctly.
+            junk = re.search(
+                r"\bE\d+\b"                 # a token still leaking through
+                r"|\$\s?\d[\d,]{3,}"        # quoted window total, e.g. $70,288
+                r"|14[-\s]day forecast"
+                r"|generic model"
+                r"|\d+\s*m away"
+                r"|forecast\s*[+-]?\d"
+                r"|%\s*at\s*\d",
+                narrative, re.I,
+            )
+            norm = re.sub(r"\s+", " ", narrative).lower()
+            if (narrative and not junk and len(narrative) > 25
+                    and norm not in seen_narratives):
+                seen_narratives.add(norm)
+                by_id[eid] = {"narrative": narrative, "ops_note": ops}
+        if not by_id and not overall:
+            raise ValueError("model output did not match the expected format")
+        # Merge: model prose where present, deterministic fallback per missing event.
+        events = []
+        for s in event_summaries:
+            m = by_id.get(s["event_id"])
+            if m:
+                fb = _fallback_event_narrative(s)
+                events.append({
+                    "event_id": s["event_id"],
+                    "narrative": m["narrative"],
+                    "ops_note":  m["ops_note"] or fb["ops_note"],
+                })
+            else:
+                events.append(_fallback_event_narrative(s))
+        overall = overall or _fallback_overall(business_name, totals, event_summaries)
+        print(
+            f"[Homecrowd][signal] insight source=nemotron model={llm.NIM_MODEL} "
+            f"events={len(events)} model_lines={len(by_id)}",
+            file=sys.stderr,
+        )
+        return {"overall": overall, "events": events}, llm.NIM_MODEL
+    except Exception as exc:
+        print(
+            f"[Homecrowd][signal] insight source=template "
+            f"({exc.__class__.__name__}: {exc})",
+            file=sys.stderr,
+        )
+        return (
+            {
+                "overall": _fallback_overall(business_name, totals, event_summaries),
+                "events": [_fallback_event_narrative(s) for s in event_summaries],
+            },
+            "template-fallback",
+        )
+
+
+# ---------------------------------------------------------------------------
+# Per-event deep-dive — detailed multi-section brief (Nemotron + template)
+# ---------------------------------------------------------------------------
+# Powers the standalone event detail page. Unlike the list insight (one terse
+# line per event in a single batched call), this runs ONE focused call per event
+# with a bigger budget, grounded in BOTH the computed forecast numbers and the
+# REAL cuOpt staffing/inventory plan, and returns a structured, sectioned brief.
+
+# Section key → human title. The detail page renders them in this order.
+EVENT_DETAIL_SECTIONS = [
+    ("revenue_impact",    "Revenue impact"),
+    ("why",               "Why this moves your revenue"),
+    ("customer_behavior", "How your customers shift"),
+    ("staffing",          "Staffing plan"),
+    ("inventory",         "Inventory & prep"),
+    ("marketing",         "Marketing angle"),
+    ("risks",             "Risks & watch-outs"),
+]
+
+_BINDING_LABEL = {
+    "labour_budget":    "your labour-hour budget",
+    "inventory_budget": "your prep / inventory budget",
+    "demand":           "forecast demand (you can capture all of it)",
+    "staff_max":        "the staffing cap for your floor space",
+    "staff_min":        "your minimum-staffing floor",
+    "supplier_max":     "supplier prep limits",
+    "hours_cap":        "how far you can extend hours",
+}
+
+
+def _dist_phrase(distance_m: float) -> str:
+    d = distance_m or 0
+    if d < 400:
+        return "right by your door"
+    if d < 1500:
+        return f"about {int(round(d / 100) * 100)} m away"
+    return f"{d / 1000:.1f} km away"
+
+
+def _staff_phrase(ops_plan: dict) -> str:
+    sbs = (ops_plan or {}).get("staff_by_shift") or {}
+    if not sbs:
+        return ""
+    return "; ".join(f"{n} on the {shift} block" for shift, n in sbs.items())
+
+
+def _prep_phrase(ops_plan: dict) -> str:
+    pbs = (ops_plan or {}).get("prep_by_sku") or {}
+    if not pbs:
+        return ""
+    return ", ".join(f"{n}× {sku.replace('_', ' ')}" for sku, n in pbs.items())
+
+
+def _binding_phrase(ops_plan: dict) -> str:
+    binding = (ops_plan or {}).get("binding_constraints") or []
+    if not binding:
+        return "forecast demand"
+    return ", ".join(_BINDING_LABEL.get(b, b.replace("_", " ")) for b in binding)
+
+
+def _fallback_event_detail(
+    business_name: str, s: dict, ops_plan: dict, totals: dict,
+) -> dict[str, str]:
+    """Deterministic, number-derived brief — the backbone the model enriches.
+
+    Every line is computed from the forecast summary + the real cuOpt plan, so
+    even with no model the detail page is specific and useful (never canned)."""
+    lift   = s.get("lift_pct", 0.0)
+    conf   = int((s.get("confidence") or 0) * 100)
+    etype  = (s.get("event_type") or "").replace("_", " ")
+    near   = _dist_phrase(s.get("distance_m") or 0)
+    tier   = s.get("attendance_tier") or ""
+    peaks  = s.get("peak_hours") or (
+        [s["peak_hour"]] if s.get("peak_hour") is not None else []
+    )
+    peak_str = ", ".join(f"{h}:00" for h in peaks[:4]) or "your usual peak"
+    mix      = s.get("customer_mix_shift") or ""
+    captured = (ops_plan or {}).get("expected_captured_revenue")
+    binding  = _binding_phrase(ops_plan)
+    ext      = (ops_plan or {}).get("hours_extension") or 0
+
+    if s.get("impact_level") == "none":
+        return {
+            "revenue_impact": (f"{s['event_name']} is {near} — too far to meaningfully move "
+                               f"your foot traffic, so we forecast no material revenue change."),
+            "why": (f"This {etype} sits outside the radius your customers realistically "
+                    f"travel from. A big crowd doesn't help if it never passes your door."),
+            "customer_behavior": mix or "No measurable change in who walks in.",
+            "staffing": "Run a normal shift — no extra hands needed for this one.",
+            "inventory": "Order to your usual baseline; no event prep required.",
+            "marketing": "Not worth a dedicated push — save spend for closer, higher-impact events.",
+            "risks": "The only real risk here is over-preparing for an event that won't reach you.",
+        }
+
+    if lift >= 0:
+        rev = (f"On {s.get('date')}, {s['event_name']} is forecast to lift your revenue "
+               f"{lift:+.0f}% above a normal day at {conf}% confidence, concentrated around "
+               f"{peak_str}.")
+        if captured:
+            rev += f" The optimizer puts roughly ${captured:,.0f} of extra capturable sales on the table that day."
+        why = (f"{s['event_name']} is a {etype} {near}, drawing a {tier or 'sizeable'} crowd. "
+               f"Events of this type historically route that crowd past your door and convert "
+               f"into a measurable sales bump.")
+        cust = mix or "Expect your usual customer mix — just more of it, and in tighter bursts."
+        staff_sp = _staff_phrase(ops_plan)
+        staff = (f"Staff {staff_sp}. " if staff_sp else "Add a hand on the floor through the peak. ")
+        staff += f"The plan is limited by {binding} — that's what caps how much of the surge you can serve."
+        prep_sp = _prep_phrase(ops_plan)
+        inv = (f"Pre-prep {prep_sp} ahead of the {peak_str} rush so you don't sell out at the worst moment."
+               if prep_sp else
+               "Pre-prep your top sellers ahead of the peak window so you don't sell out mid-rush.")
+        if ext:
+            inv += f" Extending hours by {ext}h pays for itself on this day."
+        mkt = (f"Lean into the {etype} moment: a timed offer around {peak_str} catches the crowd while "
+               f"they're in your radius. Post the day before, not the day of.")
+        risk = (f"Confidence is {conf}%. If the crowd skews browse-not-buy you'll see footfall without the "
+                f"full revenue — watch your first peak hour and dial prep up or down from there.")
+    else:
+        rev = (f"On {s.get('date')}, {s['event_name']} is forecast to REDUCE your revenue {lift:.0f}% "
+               f"at {conf}% confidence as access tightens around {peak_str}.")
+        why = (f"{s['event_name']} is a {etype} {near} that disrupts how customers normally reach you "
+               f"— road, transit or parking access — which suppresses walk-in traffic.")
+        cust = mix or "Fewer walk-ins; the people who do come are intentional, not passing trade."
+        staff = ("Trim the floor to your minimum viable shift for the affected hours — don't pay for "
+                 "idle labour while traffic is down.")
+        inv = ("Cut perishable prep for the window and lean on delivery / pre-orders to recover the lost "
+               "walk-ins.")
+        mkt = ("Push delivery and pickup and a clear 'we're still open' message so regulars route around "
+               "the disruption.")
+        risk = (f"Confidence is {conf}%. The dip is real but bounded — the bigger risk is over-staffing and "
+                f"over-prepping for traffic that won't arrive.")
+
+    return {
+        "revenue_impact": rev, "why": why, "customer_behavior": cust,
+        "staffing": staff, "inventory": inv, "marketing": mkt, "risks": risk,
+    }
+
+
+def synthesize_event_detail(
+    business_name: str,
+    summary: dict,
+    ops_plan: dict,
+    totals: dict,
+    timeout: float = 70.0,
+) -> tuple[dict, str]:
+    """Detailed, multi-section deep-dive for ONE event.
+
+    Returns ({sections:[{key,title,body}]}, model_label). The deterministic
+    brief is always the backbone; the model enriches whichever sections it
+    returns cleanly, and anything it mangles keeps the computed line — so the
+    page is never empty and never shows parroted stats."""
+    fb = _fallback_event_detail(business_name, summary, ops_plan, totals)
+
+    lift  = summary.get("lift_pct", 0.0)
+    conf  = int((summary.get("confidence") or 0) * 100)
+    peaks = summary.get("peak_hours") or (
+        [summary["peak_hour"]] if summary.get("peak_hour") is not None else []
+    )
+    facts = (
+        f"Business: {business_name}\n"
+        f"Event: {summary.get('event_name')} ({(summary.get('event_type') or '').replace('_',' ')})\n"
+        f"Date: {summary.get('date')}; distance {summary.get('distance_m') or 0:.0f} m; "
+        f"crowd tier {summary.get('attendance_tier') or 'n/a'}\n"
+        f"Forecast lift: {lift:+.0f}% at {conf}% confidence; peak hours "
+        f"{', '.join(str(h) for h in peaks[:4]) or 'n/a'}\n"
+        f"Customer mix shift: {summary.get('customer_mix_shift') or 'n/a'}\n"
+        f"cuOpt plan — staff_by_shift={ops_plan.get('staff_by_shift')}, "
+        f"prep_by_sku={ops_plan.get('prep_by_sku')}, "
+        f"hours_extension={ops_plan.get('hours_extension')}, "
+        f"captured≈${(ops_plan.get('expected_captured_revenue') or 0):,.0f}, "
+        f"binding={ops_plan.get('binding_constraints')}\n"
+    )
+    keys_help = "\n".join(f"{k}: <2-4 sentences> — {t}" for k, t in EVENT_DETAIL_SECTIONS)
+    prompt = (
+        f"You are advising the owner of {business_name} about ONE nearby event.\n"
+        f"Here are the REAL computed numbers (already distance-adjusted) and the optimizer's plan:\n"
+        f"{facts}\n"
+        "Write a detailed owner-facing deep-dive. Output PLAIN TEXT, one line per "
+        "section, each starting with the exact section key then a colon:\n"
+        f"{keys_help}\n\n"
+        "Rules: interpret the numbers for THIS specific event and business in your "
+        "OWN words — explain WHY revenue moves and WHAT to do. Be concrete and "
+        "practical. Do NOT just restate the figures, do NOT mention the dollar "
+        "totals or the word 'generic', and do NOT invent numbers that aren't above."
+    )
+    try:
+        from marquee.agents import llm
+        raw = llm.complete(
+            prompt,
+            system="You are a precise, practical retail-ops analyst. One line per section, exact keys.",
+            max_tokens=1200,
+            temperature=0.4,
+            timeout=timeout,
+        )
+        # Accept the model whether it labels a line with the section KEY
+        # ("revenue_impact:") or the human TITLE ("Revenue impact:"), with or
+        # without bold/numbering — the 4B model is loose about format.
+        label_to_key: dict[str, str] = {}
+        for k, t in EVENT_DETAIL_SECTIONS:
+            label_to_key[k] = k
+            label_to_key[re.sub(r"[^a-z]+", " ", t.lower()).strip()] = k
+        merged = dict(fb)
+        got = 0
+        for ln in raw.splitlines():
+            ln = ln.strip().strip("*_#").strip()
+            ln = re.sub(r"^\s*\d+[.\)]\s*", "", ln)     # strip "1." / "2)" numbering
+            ln = ln.lstrip("-•* ").strip()
+            if ":" not in ln:
+                continue
+            label, text = ln.split(":", 1)
+            norm = re.sub(r"[^a-z]+", " ", label.lower()).strip()
+            key  = (label_to_key.get(norm)
+                    or label_to_key.get(label.strip().lower().replace(" ", "_")))
+            text = text.strip().strip("*_").strip()
+            if not key or len(text) < 25:
+                continue
+            # Reject parroted stats / leaked tokens.
+            if re.search(r"\bE\d+\b|\$\s?\d[\d,]{3,}|generic", text, re.I):
+                continue
+            merged[key] = text
+            got += 1
+        model = (llm.NIM_MODEL if got else "template-fallback")
+        print(
+            f"[Homecrowd][signal] event_detail event={summary.get('event_id')} "
+            f"source={'nemotron' if got else 'template'} sections={got}/{len(EVENT_DETAIL_SECTIONS)}",
+            file=sys.stderr,
+        )
+        return (
+            {"sections": [{"key": k, "title": t, "body": merged[k]}
+                          for k, t in EVENT_DETAIL_SECTIONS]},
+            model,
+        )
+    except Exception as exc:
+        print(
+            f"[Homecrowd][signal] event_detail source=template "
+            f"({exc.__class__.__name__}: {exc})",
+            file=sys.stderr,
+        )
+        return (
+            {"sections": [{"key": k, "title": t, "body": fb[k]}
+                          for k, t in EVENT_DETAIL_SECTIONS]},
+            "template-fallback",
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -678,10 +1403,14 @@ def _to_json_dict(result: SignalResult) -> dict:
         "correlation_model":    corr_list,
         "dna_radar":            result.dna_radar,
         "total_forecast_revenue": result.total_forecast_revenue,
-        "total_generic_revenue":  result.total_generic_revenue,
+        "total_generic_revenue":  result.total_generic_revenue,   # no-event baseline total
+        "total_baseline_revenue": result.total_generic_revenue,   # clearer alias
         "marquee_vs_generic_delta_pct": result.marquee_vs_generic_delta_pct,
+        "net_event_impact_pct":   result.marquee_vs_generic_delta_pct,  # clearer alias
+        "opportunity_edge_pct":   result.opportunity_edge_pct,
         "peak_event":           result.peak_event,
         "insights":             result.insights,
+        "event_summaries":      result.event_summaries,
         "hourly_forecast":      forecast_list,
         "forecast_point_count": len(forecast_list),
     }

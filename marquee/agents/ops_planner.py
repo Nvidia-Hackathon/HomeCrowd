@@ -9,9 +9,7 @@ import json
 import re
 from datetime import datetime
 
-import anthropic
-
-from marquee.config import settings
+from marquee.agents.llm import complete
 from marquee.models import (
     BusinessProfile,
     DemandForecastResult,
@@ -26,8 +24,6 @@ def run_ops_planner(
     event_scan: EventScannerResult,
     forecast: DemandForecastResult,
 ) -> OpsPlannerResult:
-    client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
-
     upcoming_events = [
         f"- {e.name}: {e.start_date.strftime('%a %b %d') if e.start_date else 'TBD'} "
         f"({int(e.distance_meters or 0)}m away)"
@@ -95,13 +91,7 @@ Return ONLY valid JSON:
   "inventory_note": "Pre-order by Wednesday to ensure delivery before the weekend rush."
 }}"""
 
-    response = client.messages.create(
-        model=settings.model,
-        max_tokens=2048,
-        messages=[{"role": "user", "content": prompt}],
-    )
-
-    text = response.content[0].text if response.content else ""
+    text = complete(prompt)
     data = _parse_json(text)
 
     actions = []

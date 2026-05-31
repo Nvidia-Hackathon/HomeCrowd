@@ -1,0 +1,47 @@
+# =============================================================================
+# Marquee — NVIDIA accelerated stack (RAPIDS + cuOpt)  •  GX10 / GB10 Grace Blackwell
+# =============================================================================
+# Install on the GX10 (NOT needed elsewhere — every path has a CPU fallback):
+#
+#   pip install -r requirements-nvidia.txt --extra-index-url=https://pypi.nvidia.com
+#
+# Pin to the RAPIDS release matching the box's CUDA runtime. Use the official
+# install matrix to pick versions: https://docs.rapids.ai/install
+#
+# ⚠ CUDA-version caveat (this box):
+#   nvidia-smi on the GX10 reports driver CUDA 13.0 and aarch64. RAPIDS "-cu12"
+#   wheels target the CUDA 12.x runtime. CUDA 12 user-space libs are forward-
+#   compatible with a 13.x driver, so the cu12 wheels are the right choice, but
+#   if any wheel errors at install time, comment the failing line here, note the
+#   error, and substitute the exact version from the RAPIDS install matrix for
+#   aarch64 rather than guessing. The app stays fully functional on the CPU
+#   fallback in the meantime.
+#
+# Used by:
+#   cudf / cuspatial  -> marquee/data/gpu_compute.py  (Pulse spatial join)
+#   cuml              -> marquee/agents/signal_model.py (Signal correlation RF)
+#   cuopt / pulp      -> marquee/optimize/ops_optimizer.py (Cue ops allocation)
+# =============================================================================
+
+# RAPIDS data + ML — pinned to the 26.4 line so the resolver doesn't backtrack.
+cudf-cu12==26.4.*
+cuml-cu12==26.4.*
+
+# cuOpt — GPU optimization solver for the staffing + inventory allocation
+# (PART 3 centerpiece). Pinned to the matching 26.4 line.
+cuopt-cu12==26.4.*
+
+# PuLP — readable LP/MIP modelling layer. The ops optimizer models the problem
+# in PuLP (CBC by default) and uses cuOpt as the solver backend when present.
+pulp>=2.8
+
+# ⚠ cuSpatial is INTENTIONALLY OMITTED — hard version conflict on this index:
+#     cuspatial-cu12 (cp312/aarch64) tops out at 25.4.0 (RAPIDS 25.04 line)
+#     cuopt-cu12     starts at        25.5.0 (and we use 26.4)
+#   The two pin incompatible libcudf/librmm, so they cannot share one env.
+#   We prioritize cuOpt + cuDF + cuML; cuSpatial's only use is the Pulse
+#   haversine batch, which runs identically on the pure-Python fallback in
+#   marquee/data/gpu_compute.py (CUSPATIAL_AVAILABLE=False). To use cuSpatial
+#   instead of cuOpt, build a separate env pinned to the 25.04 line:
+#     cudf-cu12==25.4.*  cuml-cu12==25.4.*  cuspatial-cu12==25.4.*
+# cuspatial-cu12==25.4.*

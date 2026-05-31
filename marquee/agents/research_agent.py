@@ -8,18 +8,14 @@ from __future__ import annotations
 import json
 import re
 
-import anthropic
-
-from marquee.config import settings
+from marquee.agents.llm import complete
 from marquee.models import BusinessProfile
 
 
 def enrich_business_profile(profile: BusinessProfile) -> BusinessProfile:
-    client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
-
     prompt = f"""Research the business "{profile.name}" at "{profile.address}" in Toronto, Canada.
 
-Use web search to discover:
+Using what you know about this business, its area, and businesses of this kind, infer:
 - What this business does and its specialty
 - Who their typical customers are (age, income, interests, regulars vs. tourists)
 - When they are typically busiest (morning rush, lunch, evenings, weekends)
@@ -37,17 +33,7 @@ Return ONLY a JSON object — no explanation, no markdown fences:
   "neighbourhood_fit": "how this business fits into its neighbourhood"
 }}"""
 
-    response = client.messages.create(
-        model=settings.model,
-        max_tokens=2048,
-        tools=[{"type": "web_search_20250305", "name": "web_search"}],
-        messages=[{"role": "user", "content": prompt}],
-    )
-
-    text = ""
-    for block in response.content:
-        if hasattr(block, "text"):
-            text += block.text
+    text = complete(prompt)
 
     research: dict = {}
     try:

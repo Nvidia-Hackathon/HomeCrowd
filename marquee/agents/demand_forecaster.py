@@ -9,9 +9,7 @@ import json
 import re
 from datetime import datetime, timedelta
 
-import anthropic
-
-from marquee.config import settings
+from marquee.agents.llm import complete
 from marquee.models import (
     BusinessProfile,
     DemandForecastResult,
@@ -25,8 +23,6 @@ def run_demand_forecaster(
     event_scan: EventScannerResult,
     match_maker: MatchMakerResult,
 ) -> DemandForecastResult:
-    client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
-
     now = datetime.utcnow()
     forecast_end = now + timedelta(days=14)
 
@@ -81,13 +77,7 @@ Return ONLY valid JSON:
   "summary": "A paragraph summarizing the demand outlook over the next 14 days for this business"
 }}"""
 
-    response = client.messages.create(
-        model=settings.model,
-        max_tokens=2048,
-        messages=[{"role": "user", "content": prompt}],
-    )
-
-    text = response.content[0].text if response.content else ""
+    text = complete(prompt)
     data = _parse_json(text)
 
     return DemandForecastResult(

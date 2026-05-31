@@ -9,9 +9,7 @@ from __future__ import annotations
 import json
 import re
 
-import anthropic
-
-from marquee.config import settings
+from marquee.agents.llm import complete
 from marquee.models import (
     BusinessProfile,
     EventScannerResult,
@@ -24,8 +22,6 @@ def run_marketing_mate(
     profile: BusinessProfile,
     event_scan: EventScannerResult,
 ) -> MarketingMateResult:
-    client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
-
     # Target the nearest highest-attendance event
     target = max(
         event_scan.events,
@@ -93,13 +89,7 @@ Return ONLY valid JSON:
   "tone_rationale": "Why you chose this tone/angle for this event's audience"
 }}"""
 
-    response = client.messages.create(
-        model=settings.model,
-        max_tokens=2048,
-        messages=[{"role": "user", "content": prompt}],
-    )
-
-    text = response.content[0].text if response.content else ""
+    text = complete(prompt)
     data = _parse_json(text)
 
     posts = []

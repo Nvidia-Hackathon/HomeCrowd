@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Homecrowd — Dashboard</title>
+<link rel="icon" type="image/png" href="assets/homecrowd-logo.png">
+<link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
+<link rel="stylesheet" href="css/homecrowd.css">
+<link rel="stylesheet" href="css/dashboard.css">
+</head>
+<body>
+
+<!-- nav -->
+<nav class="nav">
+  <div class="container nav-wide">
+    <a class="brand" href="index.html">
+      <img src="assets/homecrowd-logo.png" alt="Homecrowd logo">
+      <span class="name"><b>homecrowd</b></span>
+    </a>
+    <div class="nav-links">
+      <a class="nav-link" href="index.html">Home</a>
+      <a class="nav-link active" href="dashboard.html">Dashboard</a>
+    </div>
+  </div>
+</nav>
+
+<main class="dash">
+  <div class="container nav-wide">
+
+    <!-- header -->
+    <div class="dash-head">
+      <div class="dash-head-row">
+        <div>
+          <div class="eyebrow">Your dashboard &middot; <span id="ctx-date">Sat, May 30</span></div>
+          <h1 class="dash-h1">What&rsquo;s happening near you</h1>
+        </div>
+        <div class="biz-select">
+          <button class="biz-btn" id="biz-btn">
+            <span class="biz-pin">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11Z"/><circle cx="12" cy="10" r="2.2"/></svg>
+            </span>
+            <span class="biz-name">Café Roncesvalles</span>
+            <svg class="biz-caret" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+          </button>
+          <div class="biz-menu" id="biz-menu"></div>
+        </div>
+      </div>
+
+      <!-- tab bar -->
+      <div class="tabbar" role="tablist">
+        <button class="tab" data-tab="pulse" role="tab">
+          <span class="tab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11Z"/><circle cx="12" cy="10" r="2.4"/></svg></span>
+          <span class="tab-txt"><b>Pulse</b><small>What&rsquo;s coming</small></span>
+        </button>
+        <button class="tab" data-tab="signal" role="tab">
+          <span class="tab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-5 4 4 8-9"/><path d="M21 7v5h-5"/></svg></span>
+          <span class="tab-txt"><b>Signal</b><small>What it means</small></span>
+        </button>
+        <button class="tab" data-tab="cue" role="tab">
+          <span class="tab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l4 4L19 6"/><path d="M3 18h6"/></svg></span>
+          <span class="tab-txt"><b>Cue</b><small>What to do</small></span>
+        </button>
+      </div>
+    </div>
+
+    <!-- ========================= PULSE ========================= -->
+    <section class="tab-panel" id="tab-pulse" data-screen-label="Pulse">
+      <div class="pulse-stage">
+        <div id="map"></div>
+
+        <!-- floating title chip -->
+        <div class="map-chip">
+          <span class="map-chip-dot"></span>
+          Live congestion &middot; Toronto
+        </div>
+
+        <!-- floating legend -->
+        <div class="map-legend">
+          <div class="ml-t">Predicted congestion</div>
+          <div class="ml-ramp"></div>
+          <div class="ml-scale"><span>Calm</span><span>Warm</span><span>Peak</span></div>
+        </div>
+
+        <!-- docked glass data rail -->
+        <aside class="map-rail soft-scroll">
+          <div class="rail-stat-row" id="rail-stats"></div>
+          <div class="rail-sec">
+            <div class="rail-h">Events &middot; next 14 days</div>
+            <div id="event-list"></div>
+          </div>
+          <div class="rail-sec">
+            <div class="rail-h">Event detail</div>
+            <div id="event-detail"></div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ========================= SIGNAL ========================= -->
+    <section class="tab-panel" id="tab-signal" data-screen-label="Signal">
+      <div class="sec-head">
+        <div class="sec-eyebrow" style="color:var(--mint-deep)">Signal</div>
+        <h2 class="sec-title">What it means for you</h2>
+        <p class="sec-sub">Your personalized forecast &mdash; not a generic city average.</p>
+      </div>
+
+      <div class="signal-top">
+        <div class="viz-card">
+          <div class="cc-h"><span class="cc-t">Revenue forecast</span><span class="cc-s">14-day projection</span></div>
+          <div class="fc-wrap"><canvas id="forecast-chart"></canvas></div>
+          <div class="fc-legend">
+            <span class="fc-leg"><span class="ln" style="border-color:var(--coral-deep)"></span>Your forecast</span>
+            <span class="fc-leg"><span class="ln dash"></span>Generic baseline</span>
+            <span class="fc-leg"><span class="sw" style="background:rgba(151,218,187,0.45)"></span>Confidence band</span>
+            <span class="fc-leg"><span class="dot" style="width:9px;height:9px;border-radius:50%;background:var(--coral)"></span>Event</span>
+          </div>
+        </div>
+        <div class="viz-card">
+          <div class="cc-h"><span class="cc-t">Business DNA</span><span class="cc-s">Event-response fingerprint</span></div>
+          <div class="dna-wrap"><canvas id="dna-chart"></canvas></div>
+        </div>
+      </div>
+
+      <!-- ★ 14-Day Revenue Impact Calendar -->
+      <div class="viz-card">
+        <div class="cal-head">
+          <div>
+            <span class="cc-t">14-Day Revenue Impact</span>
+            <div class="cc-s" style="margin-top:2px">Tap any day to see the play &mdash; dashed cells flag a disruption.</div>
+          </div>
+          <div class="cal-key"><span>Lift</span><span class="ck-ramp"></span><span>Peak</span></div>
+        </div>
+        <div id="impact-calendar"></div>
+        <div id="impact-detail"></div>
+      </div>
+    </section>
+
+    <!-- ========================= CUE ========================= -->
+    <section class="tab-panel" id="tab-cue" data-screen-label="Cue">
+      <div class="sec-head">
+        <div class="sec-eyebrow" style="color:var(--coral-deep)">Cue</div>
+        <h2 class="sec-title">What to do about it</h2>
+        <p class="sec-sub">Your ready-to-run plan &mdash; staffing, stock, and marketing that speaks the neighbourhood&rsquo;s language.</p>
+      </div>
+      <div class="cue-grid">
+        <div>
+          <div class="rail-h" style="margin-bottom:10px">48-hour ops brief</div>
+          <div id="ops-brief"></div>
+        </div>
+        <div>
+          <div class="rail-h" style="margin-bottom:10px">Live marketing asset</div>
+          <div id="phones"></div>
+        </div>
+      </div>
+    </section>
+
+  </div>
+</main>
+
+<!-- libraries -->
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/deck.gl@8.9.36/dist.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<!-- app -->
+<script src="js/data.js"></script>
+<script src="js/map.js"></script>
+<script src="js/charts.js"></script>
+<script src="js/calendar.js"></script>
+<script src="js/dashboard.js"></script>
+</body>
+</html>

@@ -1,574 +1,644 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Marquee — Ops Intelligence</title>
-  <link href="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css" rel="stylesheet" />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
-  <style>
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-
-    :root {
-      --bg:        #020608;
-      --s1:        #05090e;
-      --s2:        #080f18;
-      --s3:        #0c1820;
-      --border:    #101e2a;
-      --border-2:  #172638;
-      --nv:        #76B900;
-      --nv-dim:    rgba(118,185,0,0.12);
-      --nv-glow:   rgba(118,185,0,0.35);
-      --nv-text:   #90d400;
-      --danger:    #b22222;
-      --danger-dim:rgba(178,34,34,0.10);
-      --text:      #a8c0cc;
-      --text-hi:   #d4e8f0;
-      --muted:     #243646;
-      --mono:      'JetBrains Mono', monospace;
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Homecrowd — Dashboard</title>
+<link rel="icon" type="image/png" href="/static/assets/homecrowd-logo.png">
+<link href="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/theme.css">
+<link rel="stylesheet" href="/static/css/dashboard.css">
+<style>
+    .loading-overlay {
+      position: fixed; inset: 0; z-index: 200;
+      background: rgba(255,255,255,0.88);
+      display: flex; align-items: center; justify-content: center;
+      backdrop-filter: blur(6px);
+      transition: opacity 0.3s;
     }
-
-    html, body {
-      height: 100%; overflow: hidden;
-      background: var(--bg);
-      color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    .loading-overlay.hidden { display: none; }
+    .loading-inner { text-align: center; font-family: var(--font); }
+    .loading-spinner {
+      width: 36px; height: 36px; border-radius: 50%;
+      border: 3px solid var(--line); border-top-color: var(--coral);
+      animation: spin 0.8s linear infinite; margin: 0 auto 12px;
     }
-
-    /* Subtle grid overlay */
-    body::before {
-      content: '';
-      position: fixed; inset: 0; pointer-events: none; z-index: 0;
-      background-image:
-        linear-gradient(rgba(118,185,0,0.025) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(118,185,0,0.025) 1px, transparent 1px);
-      background-size: 48px 48px;
-    }
-
-    .app { position: relative; z-index: 1; display: flex; flex-direction: column; height: 100vh; }
-
-    /* ── Header ── */
-    header {
-      flex-shrink: 0;
-      display: flex; align-items: center; justify-content: space-between;
-      padding: 0 20px; height: 46px;
-      background: var(--s1);
-      border-bottom: 1px solid var(--border);
-    }
-    header::after {
-      content: '';
-      position: absolute; left: 0; bottom: 0; top: 46px;
-      width: 2px; background: var(--nv);
-      display: none;
-    }
-
-    .hd-left { display: flex; align-items: center; gap: 18px; }
-    .wordmark {
-      font-family: var(--mono); font-size: 1rem; font-weight: 700;
-      letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-hi);
-    }
-    .wordmark em { color: var(--nv); font-style: normal; }
-    .hd-crumb {
-      font-family: var(--mono); font-size: 0.65rem; color: var(--muted);
-      letter-spacing: 0.06em; text-transform: uppercase;
-    }
-    .hd-crumb span { color: var(--nv-text); }
-
-    .hd-right { display: flex; align-items: center; gap: 12px; }
-    .live-dot {
-      width: 6px; height: 6px; border-radius: 50%; background: var(--nv);
-      box-shadow: 0 0 6px var(--nv-glow);
-      animation: blink 2s ease-in-out infinite;
-    }
-    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.3} }
-
-    .hd-badge {
-      font-family: var(--mono); font-size: 0.6rem; font-weight: 700;
-      letter-spacing: 0.08em; text-transform: uppercase;
-      color: var(--nv); border: 1px solid rgba(118,185,0,0.3);
-      padding: 3px 8px; background: var(--nv-dim);
-    }
-    .hd-badge.dim {
-      color: var(--muted); border-color: var(--border-2);
-      background: transparent;
-    }
-
-    /* ── Panels ── */
-    .panels {
-      flex: 1; display: grid;
-      grid-template-columns: 1.15fr 1fr 390px;
-      gap: 10px; padding: 10px;
-      min-height: 0;
-    }
-
-    .panel {
-      position: relative;
-      background: var(--s1);
-      border: 1px solid var(--border);
-      display: flex; flex-direction: column;
-      min-height: 0; overflow: hidden;
-    }
-
-    /* Corner brackets */
-    .panel::before, .panel::after,
-    .panel .corner-br, .panel .corner-tl-inner {
-      content: '';
-      position: absolute;
-      width: 10px; height: 10px;
-      border-color: var(--nv);
-      pointer-events: none; z-index: 20;
-    }
-    .panel::before {
-      top: -1px; left: -1px;
-      border-top: 2px solid; border-left: 2px solid;
-    }
-    .panel::after {
-      bottom: -1px; right: -1px;
-      border-bottom: 2px solid; border-right: 2px solid;
-    }
-
-    /* Panel header */
-    .ph {
-      flex-shrink: 0;
-      padding: 10px 14px 8px;
-      border-bottom: 1px solid var(--border);
-      display: flex; align-items: center; justify-content: space-between;
-    }
-    .ph-left {}
-    .ph-label {
-      font-family: var(--mono); font-size: 0.58rem; font-weight: 700;
-      letter-spacing: 0.14em; text-transform: uppercase; color: var(--nv);
-    }
-    .ph-sub {
-      font-family: var(--mono); font-size: 0.6rem; color: var(--muted);
-      margin-top: 2px; letter-spacing: 0.04em;
-    }
-    .ph-right { display: flex; gap: 8px; align-items: center; }
-    .ph-stat {
-      font-family: var(--mono); font-size: 0.62rem;
-      color: var(--muted); letter-spacing: 0.04em;
-    }
-    .ph-stat .val { color: var(--nv-text); font-weight: 700; }
-
-    /* ── Panel 1: Map ── */
-    #map-wrap { flex: 1; position: relative; min-height: 0; }
-    #basemap { position: absolute; inset: 0; pointer-events: none; }
-    #deck-canvas { position: absolute; inset: 0; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .loading-text { font-size: 14px; font-weight: 600; color: var(--ink); }
+    .loading-sub { font-size: 12px; color: var(--muted); margin-top: 6px; }
+    .loading-step { display: flex; align-items: center; gap: 8px; opacity: 0.5; transition: opacity 0.3s, color 0.3s; }
+    .loading-step.active { opacity: 1; font-weight: 600; color: var(--ink); }
+    .loading-step.done { opacity: 1; color: var(--mint); }
+    .loading-step.done .step-icon { color: var(--mint); font-weight: 800; }
 
     #biz-pulse {
       position: absolute; pointer-events: none; z-index: 15;
-      width: 14px; height: 14px;
-      transform: translate(-50%, -50%);
+      width: 14px; height: 14px; transform: translate(-50%, -50%);
     }
     #biz-pulse .core {
-      position: absolute; inset: 0; border-radius: 50%;
-      background: var(--nv);
-      box-shadow: 0 0 8px var(--nv-glow), 0 0 20px var(--nv-glow);
+      position: absolute; inset: 0; border-radius: 50%; background: var(--coral);
+      box-shadow: 0 0 8px rgba(253,147,123,0.8), 0 0 20px rgba(253,147,123,0.4);
       animation: pulse-core 1.8s ease-in-out infinite;
     }
     #biz-pulse .ring1 {
-      position: absolute; inset: -5px; border-radius: 50%;
-      border: 1.5px solid var(--nv);
+      position: absolute; inset: -5px; border-radius: 50%; border: 1.5px solid var(--coral);
       animation: pulse-ring 1.8s ease-out infinite;
     }
     #biz-pulse .ring2 {
-      position: absolute; inset: -5px; border-radius: 50%;
-      border: 1px solid var(--nv);
+      position: absolute; inset: -5px; border-radius: 50%; border: 1px solid var(--coral);
       animation: pulse-ring 1.8s ease-out 0.6s infinite;
     }
-    @keyframes pulse-core {
-      0%,100%{ transform:scale(1); opacity:1; }
-      50%{ transform:scale(0.82); opacity:0.75; }
-    }
-    @keyframes pulse-ring {
-      0%{ transform:scale(1); opacity:0.9; }
-      100%{ transform:scale(3.4); opacity:0; }
-    }
+    @keyframes pulse-core { 0%,100%{transform:scale(1);opacity:1} 50%{transform:scale(0.82);opacity:0.75} }
+    @keyframes pulse-ring { 0%{transform:scale(1);opacity:0.9} 100%{transform:scale(3.4);opacity:0} }
 
-    .map-hud {
-      position: absolute; bottom: 10px; left: 10px; z-index: 12;
-      display: flex; flex-direction: column; gap: 5px;
-    }
-    .hud-block {
-      background: rgba(2,6,8,0.88); border: 1px solid var(--border-2);
-      padding: 6px 10px; backdrop-filter: blur(6px);
-    }
-    .hud-title {
-      font-family: var(--mono); font-size: 0.55rem; font-weight: 700;
-      letter-spacing: 0.1em; text-transform: uppercase;
-      color: var(--nv); margin-bottom: 5px;
-    }
-    .hud-row {
-      display: flex; align-items: center; gap: 6px; margin-bottom: 3px;
-      font-family: var(--mono); font-size: 0.6rem; color: var(--text);
-    }
-    .hud-row:last-child { margin-bottom: 0; }
-    .hud-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
-    .hud-dot.opp { background: var(--nv); box-shadow: 0 0 4px var(--nv-glow); }
-    .hud-dot.dis { background: var(--danger); }
-    .hud-dot.biz { background: var(--nv); border: 1.5px solid #fff; }
+    .maplibregl-ctrl-bottom-right, .maplibregl-ctrl-bottom-left { display:none!important; }
 
-    .event-ticker {
-      flex-shrink: 0;
-      display: flex; gap: 6px; flex-wrap: wrap;
-      padding: 7px 12px; border-top: 1px solid var(--border);
+    /* Live NVIDIA acceleration strip in the nav */
+    .accel-nav { display: flex; align-items: center; gap: 6px; margin-right: 6px; }
+    .accel-nav .an-badge {
+      display: inline-flex; align-items: center; gap: 5px;
+      font-size: 11px; font-weight: 600; color: var(--muted);
+      background: var(--surface-2); border: 1px solid var(--line);
+      border-radius: var(--r-pill); padding: 5px 10px; white-space: nowrap;
     }
-    .etag {
-      font-family: var(--mono); font-size: 0.58rem; font-weight: 600;
-      letter-spacing: 0.05em;
-      padding: 2px 7px; border: 1px solid;
+    .accel-nav .an-badge .dot { width: 7px; height: 7px; border-radius: 50%; background: #c7c7c7; }
+    .accel-nav .an-badge.on { color: #5a8f00; border-color: #cfe6a8; background: #f3f9e8; }
+    .accel-nav .an-badge.on .dot { background: #76b900; box-shadow: 0 0 6px rgba(118,185,0,0.7); }
+    .accel-nav .an-gpu { color: #2b2b2b; font-weight: 700; }
+    @media (max-width: 900px) { .accel-nav { display: none; } }
+    .ev-row-container { display: flex; flex-direction: column; gap: 8px; }
+    .ev-row-container .etag {
+      display: inline-flex; background: var(--surface); border: 1px solid var(--line);
+      border-radius: var(--r-sm); padding: 8px 12px; font-size: 13px; font-weight: 500;
     }
-    .etag.opp { border-color: rgba(118,185,0,0.4); color: var(--nv-text); background: var(--nv-dim); }
-    .etag.dis { border-color: rgba(178,34,34,0.4); color: #e05555; background: var(--danger-dim); }
+    .ev-row-container .etag.opp { color: #3f8c68; background: var(--mint-soft); border-color: var(--mint); }
+    .ev-row-container .etag.dis { color: var(--coral-deep); background: var(--coral-soft); border-color: var(--coral); }
 
-    /* ── Panel 2: Forecast ── */
-    .fc-wrap { flex:1; display:flex; flex-direction:column; gap:0; min-height:0; }
-
-    .fc-stats {
-      flex-shrink: 0;
-      display: grid; grid-template-columns: 1fr 1fr 1fr;
-      border-bottom: 1px solid var(--border);
+    /* ── Scout onboarding overlay ─────────────────────────────────────────── */
+    .scout-overlay {
+      position: fixed; inset: 0; z-index: 4000;
+      background: radial-gradient(1200px 600px at 50% -10%, #fff5f0 0%, #fbfbfb 55%, #f6f6f7 100%);
+      display: flex; align-items: center; justify-content: center; padding: 24px;
+      font-family: var(--font);
     }
-    .fc-stat {
-      padding: 10px 14px; border-right: 1px solid var(--border);
+    .scout-overlay.hidden { display: none; }
+    .scout-card {
+      width: 100%; max-width: 540px; background: #fff;
+      border: 1px solid var(--line); border-radius: var(--r-lg, 18px);
+      box-shadow: 0 24px 64px rgba(20,20,30,0.14); padding: 40px 38px; text-align: center;
     }
-    .fc-stat:last-child { border-right: none; }
-    .fc-stat .key {
-      font-family: var(--mono); font-size: 0.55rem; letter-spacing: 0.1em;
-      text-transform: uppercase; color: var(--muted); margin-bottom: 4px;
+    .scout-brand { font-weight: 800; letter-spacing: -0.02em; color: var(--coral-deep); font-size: 15px; text-transform: lowercase; }
+    .scout-card h2 { font-size: 28px; font-weight: 750; color: var(--ink); margin: 14px 0 8px; letter-spacing: -0.02em; }
+    .scout-card p  { font-size: 14.5px; color: var(--muted); line-height: 1.55; margin: 0 auto 26px; max-width: 420px; }
+    #scout-form { display: flex; gap: 10px; }
+    #scout-input {
+      flex: 1; padding: 14px 16px; font-size: 15px; font-family: var(--font);
+      border: 1.5px solid var(--line); border-radius: var(--r-md, 12px); color: var(--ink);
+      outline: none; transition: border-color .15s, box-shadow .15s; background: #fff;
     }
-    .fc-stat .val {
-      font-family: var(--mono); font-size: 1.15rem; font-weight: 700;
-      color: var(--nv-text); line-height: 1;
+    #scout-input:focus { border-color: var(--coral); box-shadow: 0 0 0 3px var(--coral-soft); }
+    #scout-submit {
+      padding: 14px 20px; font-size: 14.5px; font-weight: 650; font-family: var(--font);
+      color: #fff; background: var(--coral-deep); border: none; border-radius: var(--r-md, 12px);
+      cursor: pointer; white-space: nowrap; transition: transform .08s, opacity .15s;
     }
-    .fc-stat .val.neg { color: #e05555; }
-    .fc-stat .val.neutral { color: var(--text-hi); }
-    .fc-stat .sub {
-      font-family: var(--mono); font-size: 0.57rem; color: var(--muted); margin-top: 3px;
+    #scout-submit:hover:not(:disabled) { transform: translateY(-1px); }
+    #scout-submit:disabled { opacity: .6; cursor: default; }
+    .scout-steps { margin-top: 26px; display: flex; flex-direction: column; gap: 10px; text-align: left; }
+    .scout-step { font-size: 13.5px; color: var(--muted); opacity: .6; transition: opacity .2s, color .2s; }
+    .scout-step.active { opacity: 1; color: var(--ink); font-weight: 600; }
+    .scout-step.done   { opacity: 1; color: #3f8c68; }
+    .scout-step .sc-ic { display: inline-block; width: 18px; }
+    .scout-elapsed { margin-top: 14px; font-size: 12.5px; color: var(--muted); }
+    .scout-error { color: var(--coral-deep); font-size: 13px; margin-top: 16px; min-height: 16px; }
+    .scout-skip {
+      margin-top: 22px; background: none; border: none; color: var(--muted);
+      font-size: 13px; font-family: var(--font); cursor: pointer; text-decoration: underline;
     }
-
-    .fc-chart-area { flex:1; padding: 14px 14px 10px; min-height:0; position: relative; }
-
-    .fc-insight {
-      flex-shrink: 0;
-      padding: 8px 14px;
-      background: var(--s2); border-top: 1px solid var(--border);
-      font-family: var(--mono); font-size: 0.62rem; color: var(--muted);
-      line-height: 1.5; letter-spacing: 0.02em;
+    .scout-skip:hover { color: var(--ink); }
+    /* Marketing assets rendered in the Cue panel */
+    .cue-assets { display: grid; gap: 14px; margin-top: 18px; }
+    .cue-asset {
+      background: var(--surface, #faf9f8); border: 1px solid var(--line); border-radius: var(--r-md, 12px);
+      padding: 14px 16px; text-align: left;
     }
-    .fc-insight b { color: var(--nv-text); font-weight: 700; }
-
-    /* ── Panel 3: Cue ── */
-    .cue-wrap {
-      flex: 1; display: flex; flex-direction: column; align-items: center;
-      justify-content: flex-start; gap: 0; padding: 14px 16px 10px;
-      min-height: 0; overflow-y: auto;
-    }
-
-    /* Large hero phone */
-    .phone-hero-label {
-      font-family: var(--mono); font-size: 0.58rem; font-weight: 700;
-      letter-spacing: 0.14em; text-transform: uppercase;
-      color: var(--nv); margin-bottom: 8px; align-self: flex-start;
-      display: flex; align-items: center; gap: 6px;
-    }
-    .phone-hero-label::before {
-      content: ''; display: inline-block;
-      width: 20px; height: 1px; background: var(--nv);
-    }
-
-    .phone-frame-hero {
-      width: 100%; max-width: 230px;
-      border: 1.5px solid var(--border-2);
-      border-radius: 22px; overflow: hidden;
-      box-shadow:
-        0 0 0 1px rgba(118,185,0,0.15),
-        0 12px 40px rgba(0,0,0,0.7),
-        0 0 30px rgba(118,185,0,0.08);
-      flex-shrink: 0;
-    }
-    .phone-notch {
-      height: 20px; background: #030608;
-      display: flex; align-items: center; justify-content: center;
-    }
-    .phone-notch::after {
-      content: ''; width: 40px; height: 8px;
-      background: #0a1018; border-radius: 4px;
-    }
-    .phone-screen-hero { padding: 12px 12px 14px; }
-
-    .ig-row { display: flex; align-items: center; gap: 8px; margin-bottom: 9px; }
-    .av {
-      width: 34px; height: 34px; border-radius: 50%; flex-shrink: 0;
-      display: flex; align-items: center; justify-content: center;
-      font-family: var(--mono); font-size: 0.7rem; font-weight: 700;
-      color: #fff; border: 2px solid var(--nv);
-      box-shadow: 0 0 8px var(--nv-glow);
-    }
-    .ig-biz { font-size: 0.75rem; font-weight: 700; color: #f0f4f8; }
-    .ig-when { font-family: var(--mono); font-size: 0.58rem; color: #445566; margin-top: 1px; }
-
-    .lang-badge {
-      display: inline-block;
-      font-family: var(--mono); font-size: 0.58rem; font-weight: 700;
-      letter-spacing: 0.05em;
-      color: var(--nv); background: var(--nv-dim); border: 1px solid rgba(118,185,0,0.35);
-      padding: 3px 7px; margin-bottom: 9px;
-    }
-
-    .ig-copy {
-      font-size: 0.78rem; line-height: 1.55; color: #dde8ee;
-      margin-bottom: 8px;
-    }
-    .ig-tags { font-size: 0.67rem; color: #5b80cc; line-height: 1.5; margin-bottom: 9px; }
-
-    .char-track {
-      height: 2px; background: var(--border-2); border-radius: 1px; overflow: hidden; margin-bottom: 3px;
-    }
-    .char-fill-nv { height: 100%; background: var(--nv); border-radius: 1px; }
-    .char-txt { font-family: var(--mono); font-size: 0.55rem; color: var(--muted); }
-
-    /* Generic comparison strip */
-    .generic-strip {
-      width: 100%; max-width: 230px;
-      border: 1px solid var(--border);
-      background: var(--s2);
-      padding: 9px 11px; margin-top: 8px; flex-shrink: 0;
-    }
-    .gs-label {
-      font-family: var(--mono); font-size: 0.55rem; font-weight: 700;
-      letter-spacing: 0.1em; text-transform: uppercase; color: #334455;
-      margin-bottom: 5px;
-    }
-    .gs-text { font-size: 0.71rem; color: #334455; line-height: 1.45; }
-    .gs-tags { font-size: 0.63rem; color: #263344; margin-top: 4px; }
-
-    /* Ops brief */
-    .ops-brief {
-      width: 100%; max-width: 230px;
-      border: 1px solid var(--border);
-      background: var(--s2);
-      padding: 9px 11px; margin-top: 8px; flex-shrink: 0;
-    }
-    .ob-title {
-      font-family: var(--mono); font-size: 0.55rem; font-weight: 700;
-      letter-spacing: 0.1em; text-transform: uppercase; color: var(--nv);
-      margin-bottom: 7px;
-    }
-    .ob-row {
-      display: flex; align-items: flex-start; gap: 7px; margin-bottom: 5px;
-      font-family: var(--mono); font-size: 0.61rem; color: var(--text);
-      line-height: 1.4;
-    }
-    .ob-row:last-child { margin-bottom: 0; }
-    .ob-icon { flex-shrink: 0; color: var(--nv-text); }
-
-    /* Permit card */
-    .permit-card {
-      width: 100%; max-width: 230px;
-      border: 1px solid rgba(118,185,0,0.25);
-      background: rgba(118,185,0,0.04);
-      padding: 9px 11px; margin-top: 6px; flex-shrink: 0;
-    }
-    .pc-title {
-      font-family: var(--mono); font-size: 0.55rem; font-weight: 700;
-      letter-spacing: 0.1em; text-transform: uppercase; color: var(--nv);
-      margin-bottom: 4px;
-    }
-    .pc-body {
-      font-family: var(--mono); font-size: 0.6rem; color: var(--muted);
-      line-height: 1.45; margin-bottom: 5px;
-    }
-    .pc-rev {
-      font-family: var(--mono); font-size: 0.75rem; font-weight: 700; color: var(--nv-text);
-    }
-
-    /* Maplibre attribution hiding */
-    .maplibregl-ctrl-bottom-right,
-    .maplibregl-ctrl-bottom-left { display:none!important; }
-  </style>
+    .cue-asset .ca-plat { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--coral-deep); }
+    .cue-asset .ca-body { font-size: 14px; color: var(--ink); line-height: 1.5; margin-top: 6px; }
+    .cue-asset .ca-tags { font-size: 12px; color: var(--muted); margin-top: 6px; }
+</style>
 </head>
 <body>
-<div class="app">
-
-  <!-- ── Header ── -->
-  <header>
-    <div class="hd-left">
-      <div class="wordmark"><em>MRQ</em> · MARQUEE</div>
-      <div class="hd-crumb">
-        ENTITY: <span>CAFÉ RONCESVALLES</span> &nbsp;/&nbsp;
-        EVENT: <span>FIFA WC — PORTUGAL vs MOROCCO</span> &nbsp;/&nbsp;
-        WINDOW: <span>2026-06-04 15:00–20:00</span>
-      </div>
-    </div>
-    <div class="hd-right">
-      <div class="live-dot"></div>
-      <div class="hd-badge">LIVE SCAN</div>
-      <div class="hd-badge dim">NEMOTRON · LOCAL</div>
-      <div class="hd-badge dim">NVIDIA SPARK HACK 2026</div>
-    </div>
-  </header>
-
-  <!-- ── Panels ── -->
-  <div class="panels">
-
-    <!-- ── PULSE: 3D Map ── -->
-    <div class="panel">
-      <div class="ph">
-        <div class="ph-left">
-          <div class="ph-label">PULSE — Event Radar</div>
-          <div class="ph-sub">Toronto West · r=1500m · 14-day forward scan</div>
+  <!-- Loading overlay -->
+  <div id="loading-overlay" class="loading-overlay">
+    <div class="loading-inner">
+      <div class="loading-spinner"></div>
+      <div class="loading-text" id="loading-step-text">Scanning Toronto Events</div>
+      <div class="loading-sub" id="loading-sub">Initiating agents...</div>
+      
+      <div class="loading-steps" style="margin-top: 24px; text-align: left; font-size: 13px; color: var(--ink-soft); display: flex; flex-direction: column; gap: 8px;">
+        <div class="loading-step" id="step-pulse">
+          <span class="step-icon">○</span> <span class="step-label">Pulse: Scanning 14-day events</span>
         </div>
-        <div class="ph-right">
-          <div class="ph-stat">EVENTS <span class="val">5</span></div>
-          <div class="ph-stat">OPP <span class="val">3</span></div>
-          <div class="ph-stat">DISRUPT <span class="val">2</span></div>
+        <div class="loading-step" id="step-signal">
+          <span class="step-icon">○</span> <span class="step-label">Signal: Forecasting revenue lift</span>
         </div>
-      </div>
-
-      <div id="map-wrap">
-        <div id="basemap"></div>
-        <canvas id="deck-canvas"></canvas>
-        <div id="biz-pulse">
-          <div class="core"></div>
-          <div class="ring1"></div>
-          <div class="ring2"></div>
-        </div>
-        <div class="map-hud">
-          <div class="hud-block">
-            <div class="hud-title">Legend</div>
-            <div class="hud-row"><div class="hud-dot opp"></div>Opportunity event</div>
-            <div class="hud-row"><div class="hud-dot dis"></div>Disruption</div>
-            <div class="hud-row"><div class="hud-dot biz"></div>Café Roncesvalles</div>
-          </div>
-          <div class="hud-block">
-            <div class="hud-title">Coordinates</div>
-            <div class="hud-row" id="hud-coords" style="font-size:0.55rem;color:var(--muted)">43.6488 N · 79.4162 W</div>
-          </div>
-        </div>
-      </div>
-
-      <div class="event-ticker" id="event-ticker"></div>
-    </div>
-
-    <!-- ── SIGNAL: Forecast ── -->
-    <div class="panel">
-      <div class="ph">
-        <div class="ph-left">
-          <div class="ph-label">SIGNAL — Revenue Forecast</div>
-          <div class="ph-sub">Hourly · 80% CI · Marquee vs industry baseline · 7d</div>
-        </div>
-      </div>
-
-      <div class="fc-wrap">
-        <div class="fc-stats">
-          <div class="fc-stat">
-            <div class="key">FIFA Lift · Jun 4</div>
-            <div class="val">+30%</div>
-            <div class="sub">Conf 91% · Major Sporting XL</div>
-          </div>
-          <div class="fc-stat">
-            <div class="key">7-Day Forecast</div>
-            <div class="val neutral">$9,140</div>
-            <div class="sub">vs $8,180 generic (+11.7%)</div>
-          </div>
-          <div class="fc-stat">
-            <div class="key">Road Closure · Jun 1</div>
-            <div class="val neg">−15%</div>
-            <div class="sub">Conf 84% · Queen St W</div>
-          </div>
-        </div>
-        <div class="fc-chart-area">
-          <canvas id="forecast-chart"></canvas>
-        </div>
-        <div class="fc-insight">
-          <b>Jun 4 @ 17:00</b> — Revenue up <b>+30%</b> on FIFA day (Portugal vs Morocco, BMO Field 1.1km).
-          Marquee vs generic: <b>+18pp edge</b>. Customer mix: Portuguese-speaking locals + stadium crowd.
-          Peak window 15:00–20:00. <b>Confidence: 91%.</b>
+        <div class="loading-step" id="step-cue">
+          <span class="step-icon">○</span> <span class="step-label">Cue: Generating Nemotron summary</span>
         </div>
       </div>
     </div>
+  </div>
 
-    <!-- ── CUE: Phone Mockup ── -->
-    <div class="panel">
-      <div class="ph">
-        <div class="ph-left">
-          <div class="ph-label">CUE — Marketing Intelligence</div>
-          <div class="ph-sub">Nemotron · Portuguese register · Instagram</div>
+  <!-- Scout onboarding overlay -->
+  <div id="scout-overlay" class="scout-overlay">
+    <div class="scout-card">
+      <div class="scout-brand">homecrowd</div>
+      <h2>Analyze your business</h2>
+      <p>Enter your business name and Scout will scan the web for your location, products
+         and brand, build a live revenue forecast, and generate your ops brief — all on
+         local Nemotron.</p>
+      <form id="scout-form" autocomplete="off">
+        <input id="scout-input" type="text" placeholder="e.g. Sam James Coffee Bar" aria-label="Business name" />
+        <input id="scout-address" type="text" placeholder="Street address (optional, e.g. 297 Harbord St)" aria-label="Business address" style="margin-top:8px;" />
+        <button id="scout-submit" type="submit">Analyze My Business</button>
+      </form>
+      <div id="scout-steps" class="scout-steps" style="display:none;">
+        <div class="scout-step" id="sc-step-1"><span class="sc-ic">○</span> Scanning the web for your business…</div>
+        <div class="scout-step" id="sc-step-2"><span class="sc-ic">○</span> Building your revenue forecast…</div>
+        <div class="scout-step" id="sc-step-3"><span class="sc-ic">○</span> Generating your ops brief & marketing…</div>
+      </div>
+      <div id="scout-elapsed" class="scout-elapsed" style="display:none;"></div>
+      <div id="scout-error" class="scout-error"></div>
+      <button class="scout-skip" id="scout-skip" type="button">Explore the demo dashboard instead →</button>
+    </div>
+  </div>
+
+  <nav class="nav">
+    <div class="container nav-wide">
+      <a class="brand" href="/onboard">
+        <img src="/static/assets/homecrowd-logo.png" alt="Homecrowd logo">
+        <span class="name"><b>homecrowd</b></span>
+      </a>
+      <div class="nav-links">
+        <div id="accel-nav" class="accel-nav" title="Live NVIDIA acceleration status"></div>
+        <a class="nav-link" href="/onboard">Home</a>
+        <a class="nav-link active" href="/">Dashboard</a>
+      </div>
+    </div>
+  </nav>
+
+  <main class="dash">
+    <div class="container nav-wide">
+
+      <!-- header -->
+      <div class="dash-head">
+        <div class="dash-head-row">
+          <div>
+            <div class="eyebrow">Entity: <span id="hd-biz-name">—</span> &middot; Window: <span id="hd-window">—</span> &middot; Event: <span id="hd-event-name">—</span></div>
+            <h1 class="dash-h1">What&rsquo;s happening near you</h1>
+          </div>
+          <div class="biz-select">
+            <button class="biz-btn" id="biz-btn">
+              <span class="biz-pin">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11Z"/><circle cx="12" cy="10" r="2.2"/></svg>
+              </span>
+              <span class="biz-name">Café Roncesvalles</span>
+              <svg class="biz-caret" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+            </button>
+            <div class="biz-menu" id="biz-menu">
+               <button class="biz-opt biz-tab sel" data-id="cafe_roncesvalles" data-biz="cafe_roncesvalles"><span><b>Café Roncesvalles</b></span></button>
+               <button class="biz-opt biz-tab" data-id="parkdale_restaurant" data-biz="parkdale_restaurant"><span><b>Parkdale Restaurant</b></span></button>
+               <button class="biz-opt biz-tab" data-id="entertainment_boutique" data-biz="entertainment_boutique"><span><b>Entertainment Boutique</b></span></button>
+            </div>
+          </div>
+        </div>
+
+        <!-- tab bar -->
+        <div class="tabbar" role="tablist">
+          <button class="tab active" data-tab="pulse" role="tab">
+            <span class="tab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11Z"/><circle cx="12" cy="10" r="2.4"/></svg></span>
+            <span class="tab-txt"><b>Pulse</b><small>What&rsquo;s coming</small></span>
+          </button>
+          <button class="tab" data-tab="signal" role="tab">
+            <span class="tab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-5 4 4 8-9"/><path d="M21 7v5h-5"/></svg></span>
+            <span class="tab-txt"><b>Signal</b><small>What it means</small></span>
+          </button>
+          <button class="tab" data-tab="cue" role="tab">
+            <span class="tab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l4 4L19 6"/><path d="M3 18h6"/></svg></span>
+            <span class="tab-txt"><b>Cue</b><small>What to do</small></span>
+          </button>
         </div>
       </div>
 
-      <div class="cue-wrap">
-        <div class="phone-hero-label">MARQUEE OUTPUT</div>
+      <!-- ========================= PULSE ========================= -->
+      <section class="tab-panel active" id="tab-pulse" data-screen-label="Pulse">
+        <div class="pulse-stage pulse-stage--full">
+          <div id="map-wrap">
+            <div id="basemap"></div>
+            <canvas id="deck-canvas"></canvas>
+            <div id="biz-pulse">
+              <div class="core"></div><div class="ring1"></div><div class="ring2"></div>
+            </div>
+          </div>
 
-        <!-- Hero Marquee phone -->
-        <div class="phone-frame-hero">
-          <div class="phone-notch"></div>
-          <div class="phone-screen-hero" style="background:linear-gradient(165deg,#8B0000 0%,#a01010 30%,#1a4a1a 75%,#0d2e0d 100%)">
-            <div class="ig-row">
-              <div class="av" style="background:linear-gradient(135deg,#1a4a1a,#0d2e0d)">CR</div>
+          <!-- floating title chip -->
+          <div class="map-chip">
+            <span class="map-chip-dot"></span>
+            Live street congestion &middot; Toronto
+          </div>
+
+          <!-- floating legend -->
+          <div class="map-legend">
+            <div class="ml-t">Street congestion</div>
+            <div class="ml-ramp"></div>
+            <div class="ml-scale"><span>Calm</span><span>Warm</span><span>Peak</span></div>
+          </div>
+
+          <!-- drawer handle — opens/closes the events panel so the map can go full-width -->
+          <button class="drawer-toggle" id="drawer-toggle" onclick="toggleDrawer()" aria-label="Toggle events panel">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+          </button>
+
+          <!-- docked glass data drawer — scheduled events near you (not disruptions) -->
+          <aside class="map-rail soft-scroll" id="map-rail">
+            <div class="rail-head">
               <div>
-                <div class="ig-biz">Café Roncesvalles</div>
-                <div class="ig-when">Instagram · just now</div>
+                <div class="rail-h" style="color:var(--periwinkle);margin:0">Scheduled events</div>
+                <span class="rail-count"><b id="sched-count">—</b> in radius</span>
+              </div>
+              <button class="rail-reset" id="rail-reset" onclick="setEventFilter('all')" hidden>Show all</button>
+            </div>
+            <p class="rail-note">Festivals, sport &amp; culture over the next 14 days &mdash; tap one to spotlight it on the map.</p>
+            <div id="sched-events" class="sched-rail-list"></div>
+          </aside>
+        </div>
+
+        <!-- Disruption outlook — one LLM synthesis, not a per-closure list -->
+        <div class="disrupt-card" id="disrupt-card">
+          <div class="dc-h">
+            <span class="dc-ico">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+            </span>
+            <div>
+              <div class="dc-title">Disruption outlook</div>
+              <div class="dc-sub"><span id="disrupt-count">—</span> access disruptions nearby &middot; <span id="disrupt-src">Nemotron</span></div>
+            </div>
+          </div>
+          <div id="disrupt-overview" class="dc-body">Analyzing access disruptions…</div>
+        </div>
+      </section>
+
+      <!-- ========================= SIGNAL ========================= -->
+      <section class="tab-panel" id="tab-signal" data-screen-label="Signal">
+        <div class="sec-head">
+          <div class="sec-eyebrow" style="color:var(--mint-deep)">Signal</div>
+          <h2 class="sec-title">What it means for you</h2>
+          <p class="sec-sub">Your personalized forecast &mdash; driven by the same events on the Pulse map, not a generic city average.</p>
+        </div>
+
+        <!-- Headline stat tiles -->
+        <div class="sig-stats">
+          <div class="sig-stat">
+            <span class="ss-k">Peak event lift</span>
+            <span class="ss-v" id="fc-s1-val">—</span>
+            <span class="ss-s" id="fc-s1-sub">loading…</span>
+            <span class="ss-name" id="fc-s1-key"></span>
+          </div>
+          <div class="sig-stat">
+            <span class="ss-k">14-day forecast</span>
+            <span class="ss-v" id="fc-s2-val">—</span>
+            <span class="ss-s" id="fc-s2-sub"></span>
+          </div>
+          <div class="sig-stat hero">
+            <span class="ss-k">Event-day upside</span>
+            <span class="ss-v" id="fc-s3-val">—</span>
+            <span class="ss-s" id="fc-s3-sub"></span>
+          </div>
+        </div>
+        <p class="sig-explain">
+          How to read this: every number compares your <b>event-aware forecast</b>
+          against your <b>own no-event baseline</b> — a normal week with nothing
+          happening nearby, learned from 12 months of your sales.
+          <b>Peak event lift</b> is your single best hour; <b>14-day forecast</b> is
+          the dollars you'd take over the window vs that quiet baseline; and
+          <b>event-day upside</b> is how much extra you make on the days events
+          actually land. The calendar below breaks the same math out day-by-day.
+        </p>
+
+        <!-- Revenue forecast timeline + 14-day calendar sidebar -->
+        <div class="sig-main">
+          <div class="viz-card">
+            <div class="cc-h">
+              <span class="cc-t">Revenue forecast</span>
+              <span style="display:flex;align-items:center;gap:12px;">
+                <span class="cc-s" id="fc-window-label">14-day window &middot; all events</span>
+                <button class="fc-reset" id="fc-reset" onclick="selectDay('all')" hidden>← Full window</button>
+              </span>
+            </div>
+            <div class="fc-wrap"><canvas id="forecast-chart"></canvas></div>
+            <div class="fc-legend">
+              <span class="fc-leg"><span class="ln" style="border-color:#F3704F"></span>Your forecast</span>
+              <span class="fc-leg"><span class="ln dash"></span>Generic city average</span>
+              <span class="fc-leg"><span class="sw" style="background:rgba(253,147,123,0.18)"></span>80% confidence band</span>
+              <span class="fc-leg"><span class="dot" style="display:inline-block;width:9px;height:14px;border-left:2px dashed #F3704F"></span>Upcoming event</span>
+            </div>
+          </div>
+
+          <!-- ★ 14-Day Revenue Impact — calendar sidebar; tap a day to focus the chart -->
+          <aside class="viz-card cal-side">
+            <div class="cc-h" style="flex-direction:column;align-items:flex-start;gap:2px;">
+              <span class="cc-t">14-day impact</span>
+              <span class="cc-s">Tap a day to focus the chart</span>
+            </div>
+            <div class="cal-key" style="margin:6px 0 10px;"><span>Lift</span><span class="ck-ramp"></span><span>Peak</span></div>
+            <div id="impact-calendar"></div>
+          </aside>
+        </div>
+
+        <!-- Detailed, thorough insight (drives off the same Pulse events) -->
+        <div class="viz-card">
+          <div class="cc-h"><span class="cc-t">What this means &mdash; in detail</span><span class="cc-s" id="fc-insight-scope">All upcoming events</span></div>
+          <div id="fc-insight">Loading intelligence...</div>
+          <div id="impact-detail" hidden></div>
+        </div>
+      </section>
+
+            <!-- ========================= CUE ========================= -->
+      <section class="tab-panel" id="tab-cue" data-screen-label="Cue">
+        <style>
+          .phone-compare{display:flex;gap:30px;justify-content:center;flex-wrap:wrap;margin:0 auto 30px}
+          .phone-col{display:flex;flex-direction:column;align-items:center}
+          .ph-badge{font-size:11px;color:var(--mint-deep);font-weight:600;margin-bottom:8px;min-height:14px;text-align:center;max-width:260px}
+          .phone{width:268px;background:#0c0c0e;border-radius:32px;padding:9px;position:relative;box-shadow:var(--shadow-lg)}
+          .phone.marquee{box-shadow:0 0 0 2px rgba(118,185,0,.55),0 18px 48px rgba(118,185,0,.22)}
+          .phone.generic{filter:grayscale(1) opacity(.7)}
+          .phone-screen{background:#fff;border-radius:25px;overflow:hidden}
+          .ph-head{display:flex;align-items:center;gap:9px;padding:10px 11px}
+          .ph-av{width:31px;height:31px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:700;font-size:12px;background:linear-gradient(135deg,var(--coral),var(--periwinkle))}
+          .ph-name{font-weight:600;font-size:12.5px;color:#111;line-height:1.15}
+          .ph-spon{font-size:10px;color:#8a8a8a}
+          .ph-img{height:140px;background:linear-gradient(135deg,#cfcfcf,#9a9a9a);display:grid;place-items:center;color:rgba(255,255,255,.85);font-size:30px}
+          .ph-cap{padding:11px 12px 4px;font-size:12.5px;line-height:1.5;color:#111;white-space:pre-wrap}
+          .ph-tags{padding:0 12px 8px;font-size:12px;color:#3b6cb7;word-break:break-word}
+          .ph-actions{display:flex;gap:15px;padding:6px 12px 12px;color:#222}
+          .ph-actions svg{width:20px;height:20px}
+          .ph-char{position:absolute;top:15px;right:17px;background:rgba(0,0,0,.55);color:#fff;font-size:10px;padding:2px 7px;border-radius:99px;z-index:2}
+          .ph-foot{font-size:12px;font-weight:600;margin-top:11px;color:var(--ink-soft);text-align:center}
+          .ph-foot.gen{color:var(--muted)}
+          /* Day-switcher: pick a day in the event window, see that day's full plan */
+          .cue-day-switcher{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin:0 0 16px;padding-bottom:16px;border-bottom:1px solid var(--line)}
+          .cue-day-pill{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:96px;padding:10px 14px;border:1px solid var(--line);border-radius:14px;background:#fff;cursor:pointer;font-family:inherit;color:var(--ink-soft);transition:all .15s;position:relative}
+          .cue-day-pill:hover{border-color:var(--periwinkle)}
+          .cue-day-pill.active{background:var(--peri-soft);border-color:var(--peri-deep);color:var(--ink)}
+          .cue-day-pill.event{box-shadow:inset 0 -3px 0 var(--coral-deep)}
+          .cue-day-pill .cdp-dow{font-size:10px;text-transform:uppercase;letter-spacing:.05em;font-weight:700}
+          .cue-day-pill .cdp-date{font-size:18px;font-weight:700;line-height:1.05}
+          .cue-day-pill .cdp-tag{font-size:9.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.03em;font-weight:600}
+          .cue-day-pill.active .cdp-tag{color:var(--peri-deep)}
+          .cue-day-pill .cdp-star{position:absolute;top:4px;right:7px;font-size:10px;color:var(--coral-deep)}
+        </style>
+        <div class="sec-head">
+          <div class="sec-eyebrow" style="color:var(--coral-deep)">Cue</div>
+          <h2 class="sec-title">What to do about it</h2>
+          <p class="sec-sub" id="cue-sub">Nemotron · loading…</p>
+        </div>
+
+        <!-- The PRD centrepiece: Marquee (Nemotron, culturally-aware) vs a generic AI post -->
+        <div id="cue-phone-compare" class="phone-compare" style="display:none;">
+          <div class="phone-col">
+            <div class="ph-badge" id="ph-lang-badge"></div>
+            <div class="phone marquee">
+              <div class="ph-char" id="ph-m-char"></div>
+              <div class="phone-screen">
+                <div class="ph-head">
+                  <div class="ph-av" id="ph-m-av">M</div>
+                  <div><div class="ph-name" id="ph-m-name">Business</div><div class="ph-spon">Sponsored</div></div>
+                </div>
+                <div class="ph-img" id="ph-m-img">📣</div>
+                <div class="ph-cap" id="ph-m-cap"></div>
+                <div class="ph-tags" id="ph-m-tags"></div>
+                <div class="ph-actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1a5.5 5.5 0 1 0-7.8 7.8l1 1L12 21l7.8-7.5 1-1a5.5 5.5 0 0 0 0-7.9z"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.2A8.4 8.4 0 0 1 21 11.5z"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg></div>
               </div>
             </div>
-            <div class="lang-badge">🇵🇹 PORTUGUÊS — RONCESVALLES 34%</div>
-            <div class="ig-copy">
-              Portugal joga hoje! ⚽🔥 Celebre conosco — pastéis frescos, café forte e um ambiente incrível. Vamos juntos torcer pela seleção!
+            <div class="ph-foot">Marquee — Nemotron (local)</div>
+          </div>
+          <div class="phone-col">
+            <div class="ph-badge">&nbsp;</div>
+            <div class="phone generic">
+              <div class="ph-char" id="ph-g-char"></div>
+              <div class="phone-screen">
+                <div class="ph-head">
+                  <div class="ph-av">AI</div>
+                  <div><div class="ph-name">Generic AI</div><div class="ph-spon">Sponsored</div></div>
+                </div>
+                <div class="ph-img">📣</div>
+                <div class="ph-cap" id="ph-g-cap"></div>
+                <div class="ph-tags" id="ph-g-tags"></div>
+                <div class="ph-actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1a5.5 5.5 0 1 0-7.8 7.8l1 1L12 21l7.8-7.5 1-1a5.5 5.5 0 0 0 0-7.9z"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.2A8.4 8.4 0 0 1 21 11.5z"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg></div>
+              </div>
             </div>
-            <div class="ig-tags">#PortugalVsMarrocos #FIFAWorldCup #Roncesvalles #CaféTO #Toronto2026</div>
-            <div class="char-track"><div class="char-fill-nv" style="width:94%"></div></div>
-            <div class="char-txt">141 / 150 chars</div>
+            <div class="ph-foot gen">Generic AI</div>
           </div>
         </div>
 
-        <!-- Generic comparison -->
-        <div class="generic-strip">
-          <div class="gs-label">Generic AI — same prompt</div>
-          <div class="gs-text">Big game tonight! Come watch with us. Food and drinks available. 🏟️</div>
-          <div class="gs-tags">#WorldCup #Toronto</div>
+        <div class="cue-grid" style="display:block;">
+           <div id="cue-summary-box" style="background:#fff;border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--shadow-sm);padding:22px;max-width:min(1180px,94vw);margin:0 auto;">
+              <div id="cue-headline" style="font-size:17px;font-weight:700;color:var(--ink);line-height:1.4;margin-bottom:12px;display:none;"></div>
+              <div class="rail-h" style="margin-bottom:10px">Summary (Nemotron)</div>
+              <div id="cue-disruption-summary" style="font-size:15px;color:var(--ink-soft);line-height:1.6;">Generating summary...</div>
+
+              <div id="cue-ops-wrap" style="display:none;">
+                <div class="rail-h" id="cue-plan-title" style="margin:18px 0 8px;display:none">Day-by-day action plan</div>
+                <div id="cue-day-switcher" class="cue-day-switcher" style="display:none;"></div>
+                <div id="cue-day-focus" style="display:none;font-size:14px;font-weight:600;color:var(--ink);margin-bottom:8px;line-height:1.45;"></div>
+                <div id="cue-hours" style="display:none;margin-top:6px;padding:12px 14px;background:var(--peri-soft);border-radius:var(--r-md);font-size:14px;color:var(--ink);line-height:1.5;"></div>
+                <div class="cue-ops-cols" style="display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:18px;">
+                  <div>
+                    <div class="rail-h" style="margin-bottom:8px">Staffing</div>
+                    <div id="cue-staffing"></div>
+                  </div>
+                  <div>
+                    <div class="rail-h" style="margin-bottom:8px">Inventory to prep</div>
+                    <div id="cue-inventory"></div>
+                  </div>
+                </div>
+                <div id="cue-prep" style="display:none;margin-top:18px;"></div>
+                <div id="cue-day-alerts" style="display:none;margin-top:8px;"></div>
+                <div id="cue-permit" style="display:none;margin-top:18px;padding:14px 16px;background:var(--mint-soft);border:1px solid var(--mint);border-radius:var(--r-md);"></div>
+              </div>
+
+              <div id="cue-assets-wrap" style="display:none;">
+                <div class="rail-h" style="margin:20px 0 4px">Marketing assets <span id="cue-lang-badge" style="font-size:11px;color:var(--muted);font-weight:normal;margin-left:6px;"></span></div>
+                <div id="cue-assets" class="cue-assets"></div>
+              </div>
+           </div>
         </div>
 
-        <!-- Ops brief -->
-        <div class="ops-brief">
-          <div class="ob-title">48h Ops Brief</div>
-          <div class="ob-row"><span class="ob-icon">▸</span>Jun 4: 5 staff · 15:00–21:30 (vs 3 baseline)</div>
-          <div class="ob-row"><span class="ob-icon">▸</span>Pre-bake 200 pastéis · stock Sagres ×8 cases</div>
-          <div class="ob-row"><span class="ob-icon">▸</span>Extend close to 21:30 — stadium empties ~20:45</div>
-          <div class="ob-row"><span class="ob-icon">▸</span>WhatsApp community blast: 18:00 day-of</div>
-        </div>
+        <!-- ============================================================== -->
+        <!-- Owner console: event selector, permits, and owner-managed data -->
+        <!-- Clear data-ownership labels distinguish SCRAPED vs OWNER-ENTERED -->
+        <!-- vs AI-SUGGESTED throughout.                                     -->
+        <!-- ============================================================== -->
+        <style>
+          #owner-console{max-width:min(1180px,94vw);margin:26px auto 0;}
+          .oc-bar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:18px}
+          .oc-bar label{font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+          .oc-bar select{font-family:inherit;font-size:14px;padding:9px 12px;border:1px solid var(--line-2);border-radius:var(--r-md);background:#fff;color:var(--ink);min-width:280px}
+          .oc-permits{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-bottom:22px}
+          .oc-panels{display:grid;grid-template-columns:1fr 1fr 1fr;gap:18px}
+          @media (max-width:1080px){.oc-permits,.oc-panels{grid-template-columns:1fr}}
+          .oc-card{background:#fff;border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--shadow-sm);padding:18px}
+          .oc-card.ai{border-left:4px solid var(--periwinkle)}
+          .oc-card.scraped{border-left:4px solid var(--mint-deep)}
+          .oc-card.owner{border-left:4px solid var(--coral)}
+          .oc-card h3{font-size:15px;font-weight:700;color:var(--ink);margin:0 0 3px}
+          .oc-tag{display:inline-block;font-size:10.5px;font-weight:600;letter-spacing:.03em;padding:3px 9px;border-radius:999px;margin-bottom:12px}
+          .oc-tag.ai{background:var(--peri-soft);color:var(--peri-deep)}
+          .oc-tag.scraped{background:var(--mint-soft);color:var(--mint-deep)}
+          .oc-tag.owner{background:var(--coral-soft);color:var(--coral-deep)}
+          .oc-tbl{width:100%;border-collapse:collapse;font-size:12.5px}
+          .oc-tbl th{text-align:left;color:var(--muted);font-weight:600;font-size:10.5px;text-transform:uppercase;letter-spacing:.04em;padding:5px 6px;border-bottom:1px solid var(--line)}
+          .oc-tbl td{padding:6px;border-bottom:1px solid var(--line);color:var(--ink-soft);vertical-align:top}
+          .oc-tbl input,.oc-tbl select{font-family:inherit;font-size:12.5px;padding:4px 6px;border:1px solid var(--line-2);border-radius:8px;width:100%;box-sizing:border-box}
+          .oc-btn{font-family:inherit;font-size:12px;font-weight:600;padding:7px 13px;border-radius:999px;border:none;cursor:pointer;background:var(--coral);color:#fff}
+          .oc-btn.ghost{background:transparent;border:1px solid var(--line-2);color:var(--ink-soft)}
+          .oc-btn.tiny{padding:3px 8px;font-size:11px}
+          .oc-row-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:6px;margin-top:10px}
+          .oc-note{font-size:11.5px;color:var(--muted);margin-top:10px;line-height:1.45}
+          .oc-permit-item{padding:10px 0;border-bottom:1px solid var(--line)}
+          .oc-permit-item:last-child{border-bottom:none}
+          .oc-permit-item a{color:var(--peri-deep);font-weight:600;text-decoration:none}
+          .oc-permit-item .why{font-size:12px;color:var(--ink-soft);line-height:1.45;margin-top:3px}
+          .oc-empty{font-size:12.5px;color:var(--muted);padding:8px 0}
+          #onboard-confirm{display:none;background:var(--mint-soft);border:1px solid var(--mint);border-radius:var(--r-md);padding:13px 16px;margin-bottom:18px;font-size:13.5px;color:var(--ink)}
+          #onboard-confirm select{font-family:inherit;margin-left:8px;padding:5px 9px;border-radius:8px;border:1px solid var(--line-2)}
+        </style>
+        <div id="owner-console">
+          <div id="onboard-confirm"></div>
 
-        <!-- Permit -->
-        <div class="permit-card">
-          <div class="pc-title">Permit Opportunity</div>
-          <div class="pc-body">Sidewalk café extension · apply 3 weeks prior · toronto.ca/permits</div>
-          <div class="pc-rev">EST. +$1,200–$2,000</div>
+          <div class="oc-bar">
+            <label for="cue-event-select">Prepare for</label>
+            <select id="cue-event-select"><option>Loading events…</option></select>
+            <span id="cue-event-note" style="font-size:11.5px;color:var(--muted)"></span>
+          </div>
+
+          <div class="oc-permits">
+            <div class="oc-card ai" id="permits-consider-card">
+              <h3>Permits to Consider</h3>
+              <span class="oc-tag ai">⚡ AI-reasoned from your business type</span>
+              <div id="permits-consider-body"><div class="oc-empty">Reasoning…</div></div>
+              <div class="oc-note">AI-reasoned from your business type — not legal advice. Verify directly with the city.</div>
+            </div>
+            <div class="oc-card scraped" id="permits-nearby-card">
+              <h3>Nearby Permit Activity</h3>
+              <span class="oc-tag scraped">🛰 Scraped from Toronto Open Data</span>
+              <div id="permits-nearby-body"><div class="oc-empty">Loading…</div></div>
+              <div class="oc-note">Scraped from Toronto Open Data · Context only, not application advice.</div>
+            </div>
+          </div>
+
+          <div class="oc-panels">
+            <div class="oc-card owner" id="emp-card">
+              <h3>Employees</h3>
+              <span class="oc-tag owner">🔒 Entered by you · private</span>
+              <div id="emp-body"></div>
+            </div>
+            <div class="oc-card owner" id="shift-card">
+              <h3>Shifts</h3>
+              <span class="oc-tag ai">⚡ Skeleton recommended by cuOpt</span>
+              <div id="shift-body"></div>
+            </div>
+            <div class="oc-card owner" id="inv-card">
+              <h3>Inventory</h3>
+              <span class="oc-tag owner">🔒 Stock entered by you · orders by Nemotron</span>
+              <div id="inv-body"></div>
+            </div>
+          </div>
         </div>
-      </div>
+      </section>
+
     </div>
-
-  </div><!-- .panels -->
-</div><!-- .app -->
+  </main>
 
 <script src="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js"></script>
 <script src="https://unpkg.com/deck.gl@8.9.35/dist.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script>
-// ── Constants ──────────────────────────────────────────────────────────────
-const BIZ   = { lat: 43.6488, lng: -79.4162 };
-const BMO   = { lat: 43.6333, lng: -79.4167 };
-const NV    = [118, 185, 0];
-const DANG  = [178, 34, 34];
 
-const EVENTS = [
-  { name:'FIFA WC — Portugal vs Morocco', type:'major_sporting',    lat:43.6333, lng:-79.4167, bubble:1450, opp:true,  score:9.2, tier:'XL', date:'2026-06-04' },
-  { name:'Toronto FC vs Charlotte FC',    type:'major_sporting',    lat:43.6333, lng:-79.4167, bubble:1150, opp:true,  score:7.8, tier:'L',  date:'2026-05-30' },
-  { name:'Doors Open Toronto',            type:'cultural_festival', lat:43.6536, lng:-79.3922, bubble:750,  opp:true,  score:5.4, tier:'M',  date:'2026-05-31' },
-  { name:'Queen St W Road Restriction',   type:'road_restriction',  lat:43.6429, lng:-79.4297, bubble:350,  opp:false, score:0,   tier:'XS', date:'2026-06-01' },
-  { name:'Film Permit: King St W',        type:'film_permit',       lat:43.6438, lng:-79.4003, bubble:200,  opp:false, score:0,   tier:'XS', date:'2026-06-02' },
-];
+const MAPTILER_API_KEY = "ms9pdg13jhZ87PARkOsf";
 
-// ── Foot traffic point cloud ───────────────────────────────────────────────
+function liftStyle(lift) {
+    if (lift < 0)  return { bg: '#F1F0EC', fg: '#8A8A8A', ring: '#E2E1DC' };      
+    if (lift < 8)  return { bg: 'var(--mint-soft)',  fg: '#3f8c68', ring: 'var(--mint)' };
+    if (lift < 20) return { bg: 'var(--yellow-soft)', fg: '#a8770f', ring: 'var(--yellow)' };
+    if (lift < 45) return { bg: '#FDD9CC', fg: '#c1543a', ring: 'var(--coral)' };
+    return { bg: '#FCBCA6', fg: '#a8442b', ring: 'var(--coral-deep)' };         
+}
+
+// Per-day aggregates for the current business, keyed by YYYY-MM-DD — built by
+// renderImpactCalendar and read by the detailed insight panel.
+let dailyByDate = {};
+
+function renderImpactCalendar(dailyData) {
+    const grid = document.getElementById('impact-calendar');
+    if (!grid) return;
+    grid.innerHTML = '';
+    dailyByDate = {};
+    dailyData.forEach(d => { if (d.dateKey) dailyByDate[d.dateKey] = d; });
+
+    dailyData.forEach((day, idx) => {
+      const s = liftStyle(day.lift_pct);
+      const row = document.createElement('button');
+      row.className = 'cal-row';
+      row.dataset.dateKey = day.dateKey || '';
+      row.style.setProperty('--cell-bg', s.bg);
+      row.style.setProperty('--cell-fg', s.fg);
+      row.style.setProperty('--cell-ring', s.ring);
+      if (day.lift_pct < 0) row.classList.add('disrupt');
+      row.style.animationDelay = (idx * 35) + 'ms';
+
+      let dDow = '', dNum = idx + 1, dMon = '';
+      try {
+        const dd = new Date(day.date);
+        dd.setMinutes(dd.getMinutes() + dd.getTimezoneOffset());
+        dDow = dd.toLocaleDateString('en-CA', { weekday: 'short' });
+        dNum = dd.getDate();
+        dMon = dd.toLocaleDateString('en-CA', { month: 'short' });
+      } catch(e){}
+
+      const lStr = (day.lift_pct > 0 ? '+' : '') + day.lift_pct.toFixed(1) + '%';
+      const evCount = day.events ? day.events.length : 0;
+      const evLabel = evCount ? (day.events[0].event_name || 'Event') : 'No events';
+
+      row.innerHTML = `
+        <span class="cr-date"><b>${dNum}</b><small>${dDow}</small></span>
+        <span class="cr-mid">
+          <span class="cr-name">${evLabel}${evCount > 1 ? ` +${evCount-1}` : ''}</span>
+          <span class="cr-mon">${dMon}</span>
+        </span>
+        <span class="cr-lift">${lStr}</span>`;
+
+      row.addEventListener('click', () => {
+        if (day.dateKey) selectDay(day.dateKey);
+      });
+      grid.appendChild(row);
+    });
+}
+
+
+// ── Business registry ──────────────────────────────────────────────────────
+const BIZ_META = {
+  cafe_roncesvalles:      { lat:43.6503, lng:-79.4171, label:'Café Roncesvalles' },
+  parkdale_restaurant:    { lat:43.6427, lng:-79.4420, label:'Parkdale Restaurant' },
+  entertainment_boutique: { lat:43.6473, lng:-79.3912, label:'Entertainment Boutique' },
+};
+
+let BIZ = { lat:43.6503, lng:-79.4171 };
+let evWindows = [];   // shared with evBgPlugin via closure (shaded event bands)
+let evMarkers = [];   // first hour of each upcoming event → vertical label
+let fcData = [];      // current hourly_forecast, read by the forecast tooltip
+
+// ── Foot traffic scatter ───────────────────────────────────────────────────
 function scatter(lat, lng, n, spread) {
   const pts = [];
   for (let i = 0; i < n; i++) {
@@ -579,28 +649,60 @@ function scatter(lat, lng, n, spread) {
   return pts;
 }
 
-const footTraffic = [
-  ...scatter(43.6333, -79.4167, 320, 0.55),  // BMO Field — dominant tower
-  ...scatter(43.6320, -79.4180, 80,  0.20),  // BMO approach
-  ...scatter(43.6488, -79.4162, 80,  0.25),  // café neighbourhood
-  ...scatter(43.6450, -79.4200, 50,  0.30),  // Roncesvalles corridor
-  ...scatter(43.6536, -79.3922, 60,  0.35),  // Doors Open / AGO
-  ...scatter(43.6560, -79.3860, 40,  0.28),  // downtown fringe
-];
+// ── Congestion heatmap data (set by updatePulse) ──────────────────────────
+let congestionData = [];
+let activeEventFilter = 'all';
 
-// ── Initial view: zoomed into Toronto West ─────────────────────────────────
-const INIT_VIEW = {
-  longitude: -79.422,
-  latitude:  43.637,
-  zoom:      13.2,
-  pitch:     62,
-  bearing:   -18,
-};
+// Scheduled (non-disruption) events currently on the map — set by updatePulse.
+let scheduledEvents = [];
+
+function setEventFilter(eventId) {
+  activeEventFilter = eventId;
+  // Reflect selection on the event cards + the "Show all" reset control.
+  document.querySelectorAll('.sched-card').forEach(c =>
+    c.classList.toggle('sel', eventId !== 'all' && c.dataset.id === eventId));
+  const reset = document.getElementById('rail-reset');
+  if (reset) reset.hidden = (eventId === 'all');
+  // Re-filter the street-congestion heat (MapLibre, under the buildings) and
+  // the deck.gl opportunity markers.
+  applyCongestion();
+  deckInst.setProps({ layers: buildLayers(scheduledEvents) });
+  // Recentre on the chosen event so the spotlight reads clearly.
+  if (eventId !== 'all') {
+    const ev = scheduledEvents.find(e => e.event_id === eventId);
+    if (ev && ev.lat != null && ev.lng != null) {
+      flyTo(ev.lng, ev.lat, 14.6);
+    }
+  } else {
+    flyTo(BIZ.lng, BIZ.lat, INIT_VIEW.zoom);
+  }
+}
+
+// Open/close the events drawer so the map can use the full width.
+function toggleDrawer() {
+  const rail = document.getElementById('map-rail');
+  const closed = rail.classList.toggle('closed');
+  document.getElementById('drawer-toggle').classList.toggle('collapsed', closed);
+  // Keep the biz marker aligned after the slide finishes.
+  setTimeout(() => updatePulsePos(currentViewState), 320);
+}
 
 // ── MapLibre basemap ───────────────────────────────────────────────────────
+// Higher zoom + pitch so the OpenMapTiles `building` layer is dense enough to
+// extrude into a real 3D skyline. Bearing ≈ Toronto's downtown street grid.
+const INIT_VIEW = {
+  longitude: -79.4205,
+  latitude:  43.6465,
+  zoom:      14.1,
+  minZoom:   12,
+  maxZoom:   18,
+  pitch:     55,
+  bearing:   -17,
+};
+
 const map = new maplibregl.Map({
   container:        'basemap',
-  style:            'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json',
+  style:            `https://api.maptiler.com/maps/dataviz-dark/style.json?key=${MAPTILER_API_KEY}`,
   center:           [INIT_VIEW.longitude, INIT_VIEW.latitude],
   zoom:             INIT_VIEW.zoom,
   pitch:            INIT_VIEW.pitch,
@@ -609,169 +711,180 @@ const map = new maplibregl.Map({
   attributionControl: false,
 });
 
-// ── Deck.gl ────────────────────────────────────────────────────────────────
-const { Deck, ScatterplotLayer, HexagonLayer, WebMercatorViewport } = deck;
+let mapReady = false;
+
+// ── Street-congestion heat as a *native MapLibre* layer ─────────────────────
+// Inserting the heatmap BENEATH the building layers means the extruded
+// buildings paint over the heat that sits under their footprints — so the glow
+// only shows through in the gaps between buildings, i.e. on the roads & open
+// space. That's what makes it read as street congestion instead of blobs.
+function congestionGeoJSON() {
+  const feats = congestionData
+    .filter(d => activeEventFilter === 'all' || d.event_id === activeEventFilter || d.event_id === 'ambient')
+    .map(d => ({
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [d.lng, d.lat] },
+      properties: { weight: d.weight || 30 },
+    }));
+  return { type: 'FeatureCollection', features: feats };
+}
+
+function applyCongestion() {
+  if (!mapReady) return;
+  const src = map.getSource('congestion');
+  if (src) src.setData(congestionGeoJSON());
+}
+
+map.on('load', () => {
+  const layers = map.getStyle().layers || [];
+
+  // First building layer in the style — we slot heat just before it so every
+  // building layer (flat + our 3D extrusion) renders on top of the glow.
+  const firstBuildingId = (layers.find(l => l['source-layer'] === 'building') || {}).id;
+  // First symbol/label layer — 3D buildings go just beneath the labels.
+  const labelLayerId = (layers.find(l => l.type === 'symbol' && (l.layout || {})['text-field']) || {}).id;
+
+  // Congestion source + heatmap layer (beneath the buildings).
+  map.addSource('congestion', { type: 'geojson', data: congestionGeoJSON() });
+  map.addLayer({
+    id: 'congestion-heat',
+    type: 'heatmap',
+    source: 'congestion',
+    maxzoom: 18,
+    paint: {
+      'heatmap-weight': ['interpolate', ['linear'], ['get', 'weight'], 0, 0, 100, 1],
+      // Lower intensity pairs with the wider radius below so the field reads as a
+      // smooth gradient instead of hot pinpricks.
+      'heatmap-intensity': ['interpolate', ['linear'], ['zoom'], 11, 0.4, 14, 0.8, 16, 1.15],
+      // The congestion source is a sparse polar grid (rings × spokes per venue).
+      // The kernel radius must exceed the spacing between adjacent grid points or
+      // the heatmap renders visible donut rings + spokes. Scaling the radius up
+      // generously (and roughly with zoom) overlaps neighbouring kernels into one
+      // continuous surface that still tapers off the open streets.
+      'heatmap-radius': ['interpolate', ['exponential', 2], ['zoom'],
+        11, 14, 14, 40, 16, 80, 18, 150],
+      'heatmap-opacity': ['interpolate', ['linear'], ['zoom'], 12, 0.85, 16, 0.7],
+      // Gentle ramp with a long translucent tail so edges fade out smoothly
+      // rather than cutting off in hard contour bands.
+      'heatmap-color': [
+        'interpolate', ['linear'], ['heatmap-density'],
+        0.0,  'rgba(8,12,20,0)',
+        0.08, 'rgba(110,195,170,0.22)',
+        0.25, 'rgba(130,195,200,0.45)',
+        0.45, 'rgba(150,185,235,0.62)',
+        0.65, 'rgba(253,205,110,0.78)',
+        0.85, 'rgba(253,160,110,0.9)',
+        1.0,  'rgba(247,110,90,0.96)',
+      ],
+    },
+  }, firstBuildingId);
+
+  // 3D buildings — extruded above the heat, beneath the labels.
+  try {
+    map.addLayer({
+      id: '3d-buildings',
+      source: 'maptiler_planet',
+      'source-layer': 'building',
+      type: 'fill-extrusion',
+      minzoom: 13,
+      paint: {
+        'fill-extrusion-color': [
+          'interpolate', ['linear'],
+          ['coalesce', ['get', 'render_height'], ['get', 'height'], 12],
+          0, '#23262f', 40, '#2c3140', 120, '#363d52',
+        ],
+        'fill-extrusion-height': [
+          'interpolate', ['linear'], ['zoom'],
+          13, 0,
+          14, ['coalesce', ['get', 'render_height'], ['get', 'height'], 12],
+        ],
+        'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], ['get', 'min_height'], 0],
+        'fill-extrusion-opacity': 0.92,
+      },
+    }, labelLayerId);
+  } catch (e) {
+    console.error('[Homecrowd] buildings layer failed:', e);
+  }
+
+  mapReady = true;
+  applyCongestion();
+});
+
+// ── Deck.gl (event markers + view sync only; heat now lives in MapLibre) ────
+const { Deck, ScatterplotLayer, WebMercatorViewport } = deck;
 
 let currentViewState = { ...INIT_VIEW };
 const pulseEl = document.getElementById('biz-pulse');
+
+function flyTo(lng, lat, zoom) {
+  // deck.gl drives the view; onViewStateChange syncs the MapLibre basemap and
+  // the biz-pulse marker, so we only nudge deck's initialViewState (which
+  // triggers a smooth transition in deck 8.x).
+  const target = { ...currentViewState, longitude: lng, latitude: lat, zoom: zoom ?? currentViewState.zoom };
+  deckInst.setProps({ initialViewState: { ...target, transitionDuration: 700 } });
+  setTimeout(() => updatePulsePos(currentViewState), 760);
+}
 
 function updatePulsePos(vs) {
   const canvas = document.getElementById('deck-canvas');
   if (!canvas) return;
   try {
-    const vp = new WebMercatorViewport({
-      ...vs,
-      width:  canvas.clientWidth,
-      height: canvas.clientHeight,
-    });
+    const vp = new WebMercatorViewport({ ...vs, width: canvas.clientWidth, height: canvas.clientHeight });
     const [px, py] = vp.project([BIZ.lng, BIZ.lat]);
     pulseEl.style.left = px + 'px';
     pulseEl.style.top  = py + 'px';
   } catch(_) {}
 }
 
+function buildLayers(events) {
+  // Only scheduled opportunities are drawn on the map — disruptions are
+  // summarized once by the LLM below, not scattered as red blobs.
+  const opp = events
+    .filter(e => e.opportunity_flag && e.lat != null && e.lng != null)
+    .filter(e => activeEventFilter === 'all' || e.event_id === activeEventFilter);
+
+  return [
+    // Soft draw-area ring per opportunity (very faint, informative not noisy).
+    new ScatterplotLayer({
+      id: 'opp-area', data: opp,
+      getPosition: d => [d.lng, d.lat],
+      getRadius: d => d.bubble_radius_m || 500,
+      radiusUnits: 'meters',
+      filled: true, getFillColor: [151, 218, 187, 34],
+      stroked: true, getLineColor: [120, 200, 170, 120], lineWidthMinPixels: 1,
+    }),
+    // Crisp venue dot with a white halo.
+    new ScatterplotLayer({
+      id: 'opp-dot', data: opp,
+      getPosition: d => [d.lng, d.lat],
+      getRadius: 9, radiusMinPixels: 5, radiusMaxPixels: 12, radiusUnits: 'pixels',
+      filled: true, getFillColor: [76, 175, 138, 255],
+      stroked: true, getLineColor: [255, 255, 255, 235], lineWidthMinPixels: 2,
+    }),
+  ];
+}
+
 const deckInst = new Deck({
   canvas: 'deck-canvas',
-  width:  '100%',
-  height: '100%',
+  width: '100%', height: '100%',
   initialViewState: INIT_VIEW,
   controller: true,
+  layers: [],
   onViewStateChange: ({ viewState }) => {
     currentViewState = viewState;
     map.jumpTo({
-      center:  [viewState.longitude, viewState.latitude],
-      zoom:    viewState.zoom,
-      bearing: viewState.bearing,
-      pitch:   viewState.pitch,
+      center: [viewState.longitude, viewState.latitude],
+      zoom: viewState.zoom, bearing: viewState.bearing, pitch: viewState.pitch,
     });
     updatePulsePos(viewState);
-    document.getElementById('hud-coords').textContent =
+    const hud = document.getElementById('hud-coords');
+    if (hud) hud.textContent =
       `${viewState.latitude.toFixed(4)} N · ${Math.abs(viewState.longitude).toFixed(4)} W`;
   },
-  layers: [
-    new HexagonLayer({
-      id:             'hex',
-      data:           footTraffic,
-      getPosition:    d => d.position,
-      radius:         85,
-      elevationScale: 110,
-      extruded:       true,
-      pickable:       false,
-      opacity:        0.72,
-      colorRange: [
-        [10,  30,  10,  180],
-        [20,  60,  0,   200],
-        [40, 100,  0,   210],
-        [70, 145,  0,   220],
-        [100, 170, 0,   230],
-        [118, 185, 0,   245],
-      ],
-      material: {
-        ambient:    0.35,
-        diffuse:    0.8,
-        shininess:  32,
-        specularColor: [118, 185, 0],
-      },
-    }),
-    // Opportunity bubble rings
-    new ScatterplotLayer({
-      id:             'opp-bubbles',
-      data:           EVENTS.filter(e => e.opp),
-      getPosition:    d => [d.lng, d.lat],
-      getRadius:      d => d.bubble,
-      radiusUnits:    'meters',
-      getFillColor:   [118, 185, 0, 14],
-      getLineColor:   [118, 185, 0, 120],
-      stroked:        true,
-      filled:         true,
-      lineWidthMinPixels: 1.5,
-    }),
-    // Disruption bubble rings
-    new ScatterplotLayer({
-      id:             'dis-bubbles',
-      data:           EVENTS.filter(e => !e.opp),
-      getPosition:    d => [d.lng, d.lat],
-      getRadius:      d => d.bubble,
-      radiusUnits:    'meters',
-      getFillColor:   [178, 34, 34, 12],
-      getLineColor:   [178, 34, 34, 100],
-      stroked:        true,
-      filled:         true,
-      lineWidthMinPixels: 1.5,
-    }),
-    // Event center dots
-    new ScatterplotLayer({
-      id:          'event-dots',
-      data:        EVENTS,
-      getPosition: d => [d.lng, d.lat],
-      getRadius:   55,
-      radiusUnits: 'meters',
-      getFillColor: d => d.opp ? [118, 185, 0, 220] : [200, 50, 50, 200],
-      stroked:     false,
-    }),
-  ],
   onAfterRender: () => updatePulsePos(currentViewState),
 });
 
-// Position pulse on load
-setTimeout(() => updatePulsePos(INIT_VIEW), 400);
-
-// ── Event ticker pills ─────────────────────────────────────────────────────
-const ticker = document.getElementById('event-ticker');
-EVENTS.forEach(e => {
-  const t = document.createElement('div');
-  t.className = 'etag ' + (e.opp ? 'opp' : 'dis');
-  t.textContent = e.name;
-  ticker.appendChild(t);
-});
-
-// ── Forecast data ──────────────────────────────────────────────────────────
-function buildForecast() {
-  const schedule = [
-    { date:'2026-05-30', dow:6, open:8,  close:19, label:'SAT 5/30' },
-    { date:'2026-05-31', dow:0, open:8,  close:18, label:'SUN 5/31' },
-    { date:'2026-06-01', dow:1, open:7,  close:20, label:'MON 6/1'  },
-    { date:'2026-06-02', dow:2, open:7,  close:20, label:'TUE 6/2'  },
-    { date:'2026-06-03', dow:3, open:7,  close:20, label:'WED 6/3'  },
-    { date:'2026-06-04', dow:4, open:7,  close:20, label:'THU 6/4'  },
-    { date:'2026-06-05', dow:5, open:7,  close:20, label:'FRI 6/5'  },
-  ];
-  const effects = {
-    '2026-05-30': { hours:[17,18,19],                lift: 0.22 },
-    '2026-05-31': { hours:[10,11,12,13,14,15,16],   lift: 0.18 },
-    '2026-06-01': { hours:[7,8,9,10,11,12,13,14,15,16,17,18,19], lift:-0.15 },
-    '2026-06-04': { hours:[15,16,17,18,19],          lift: 0.31 },
-  };
-  const hw = {7:.5,8:.9,9:1.2,10:1.3,11:1.1,12:1.4,13:1.3,14:1.0,15:.9,16:.95,17:1.1,18:1.05,19:.7};
-  const db = {0:178,1:158,2:163,3:168,4:172,5:182,6:248};
-
-  const labels=[], pred=[], lo80=[], hi80=[], gen=[], evWindows=[];
-  let idx=0;
-  schedule.forEach(day => {
-    const eff = effects[day.date] || null;
-    for (let h = day.open; h < day.close; h++) {
-      const w    = hw[h] || 0.8;
-      const base = db[day.dow] * w;
-      const std  = base * 0.095;
-      const lift = (eff && eff.hours.includes(h)) ? eff.lift : 0;
-      const p    = base * (1 + lift);
-      const g    = base * (1 + (lift > 0 ? 0.12 : 0));
-      labels.push(h === day.open ? day.label : (h % 4 === 0 ? `${h}h` : ''));
-      pred.push(+p.toFixed(1));
-      lo80.push(+(p - 1.282*std).toFixed(1));
-      hi80.push(+(p + 1.282*std).toFixed(1));
-      gen.push(+g.toFixed(1));
-      if (eff && eff.hours.includes(h))
-        evWindows.push({ x: idx, positive: lift > 0 });
-      idx++;
-    }
-  });
-  return { labels, pred, lo80, hi80, gen, evWindows };
-}
-
-const fd = buildForecast();
-
-// Custom CI + event window plugins
+// ── Chart plugins ──────────────────────────────────────────────────────────
 const ciPlugin = {
   id: 'ci',
   beforeDatasetsDraw(chart) {
@@ -781,12 +894,13 @@ const ciPlugin = {
     if (lIdx < 0 || uIdx < 0) return;
     const lMeta = chart.getDatasetMeta(lIdx);
     const uMeta = chart.getDatasetMeta(uIdx);
+    if (!lMeta.data.length || !uMeta.data.length) return;
     ctx.save();
     ctx.beginPath();
     uMeta.data.forEach((pt, i) => i === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y));
     [...lMeta.data].reverse().forEach(pt => ctx.lineTo(pt.x, pt.y));
     ctx.closePath();
-    ctx.fillStyle = 'rgba(118,185,0,0.09)';
+    ctx.fillStyle = 'rgba(253,147,123,0.09)';
     ctx.fill();
     ctx.restore();
   },
@@ -796,104 +910,1320 @@ const evBgPlugin = {
   id: 'evBg',
   beforeDatasetsDraw(chart) {
     const { ctx, chartArea, scales: { x } } = chart;
-    const step = x.width / fd.labels.length;
-    fd.evWindows.forEach(({ x: xi, positive }) => {
+    if (!chartArea) return;
+    const len = chart.data.labels.length || 1;
+    evWindows.forEach(({ x: xi, positive }) => {
       try {
+        const step = x.width / len;
         const px = x.getPixelForValue(xi);
         ctx.save();
-        ctx.fillStyle = positive
-          ? 'rgba(118,185,0,0.07)'
-          : 'rgba(178,34,34,0.07)';
-        ctx.fillRect(px - step/2, chartArea.top, step, chartArea.bottom - chartArea.top);
+        ctx.fillStyle = positive ? 'rgba(253,147,123,0.07)' : 'rgba(178,34,34,0.07)';
+        ctx.fillRect(px - step / 2, chartArea.top, step, chartArea.bottom - chartArea.top);
         ctx.restore();
       } catch(_) {}
     });
   },
 };
 
-Chart.register(ciPlugin, evBgPlugin);
+// Vertical pastel marker + rotated label at the start of each upcoming event,
+// labelled with the event name + attendance tier (PART 5.1).
+const evLabelPlugin = {
+  id: 'evLabel',
+  afterDatasetsDraw(chart) {
+    const { ctx, chartArea, scales: { x } } = chart;
+    if (!chartArea || !evMarkers.length) return;
+    evMarkers.forEach(({ x: xi, name, tier, positive }) => {
+      try {
+        const px = x.getPixelForValue(xi);
+        const accent = positive ? '#F3704F' : '#B7B6B0';
+        ctx.save();
+        // dashed marker line
+        ctx.strokeStyle = accent;
+        ctx.globalAlpha = 0.75;
+        ctx.lineWidth = 1;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(px, chartArea.top);
+        ctx.lineTo(px, chartArea.bottom);
+        ctx.stroke();
+        // rotated label near the top
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
+        ctx.translate(px + 3, chartArea.top + 4);
+        ctx.rotate(Math.PI / 2);
+        ctx.fillStyle = accent;
+        ctx.font = '600 8px Poppins';
+        ctx.textAlign = 'left';
+        const label = ((name || 'Event').slice(0, 20)) + (tier ? ` · ${tier}` : '');
+        ctx.fillText(label, 0, 0);
+        ctx.restore();
+      } catch(_) {}
+    });
+  },
+};
 
+Chart.register(ciPlugin, evBgPlugin, evLabelPlugin);
+
+// ── Forecast chart (initialized empty) ────────────────────────────────────
 const fCtx = document.getElementById('forecast-chart').getContext('2d');
-new Chart(fCtx, {
+const forecastChart = new Chart(fCtx, {
   type: 'line',
   data: {
-    labels: fd.labels,
+    labels: [],
     datasets: [
-      { id:'hi80', data:fd.hi80, borderColor:'transparent', pointRadius:0, tension:0.4, fill:false },
-      { id:'lo80', data:fd.lo80, borderColor:'transparent', pointRadius:0, tension:0.4, fill:false },
+      { id:'hi80', data:[], borderColor:'transparent', pointRadius:0, tension:0.4, fill:false },
+      { id:'lo80', data:[], borderColor:'transparent', pointRadius:0, tension:0.4, fill:false },
       {
         id:'gen', label:'Generic baseline',
-        data: fd.gen,
-        borderColor: 'rgba(55,75,90,0.6)',
-        borderDash: [6,5], borderWidth: 1.5,
-        pointRadius: 0, tension: 0.4, fill: false,
+        data:[], borderColor:'#C9C8C3',
+        borderDash:[6,5], borderWidth:1.5, pointRadius:0, tension:0.4, fill:false,
       },
       {
         id:'pred', label:'Marquee forecast',
-        data: fd.pred,
-        borderColor: '#76B900',
-        borderWidth: 2.5,
-        pointRadius: 0,
-        pointHoverRadius: 5,
-        pointHoverBackgroundColor: '#76B900',
-        tension: 0.4, fill: false,
+        data:[], borderColor:'#F3704F', borderWidth:2.5,
+        pointRadius:0, pointHoverRadius:5, pointHoverBackgroundColor:'#F3704F',
+        tension:0.4, fill:false,
       },
     ],
   },
   options: {
-    responsive: true,
-    maintainAspectRatio: false,
-    animation: { duration: 900, easing: 'easeInOutQuart' },
+    responsive: true, maintainAspectRatio: false,
+    animation: { duration:700, easing:'easeInOutQuart' },
     interaction: { mode:'index', intersect:false },
     plugins: {
       legend: {
-        display: true, position:'top', align:'end',
+        display:true, position:'top', align:'end',
         labels: {
-          color: '#243646',
-          font: { family: 'JetBrains Mono', size: 9 },
-          boxWidth: 16, boxHeight: 2,
+          color:'#8A8A8A', font:{ family:'Poppins', size:9 },
+          boxWidth:16, boxHeight:2,
           filter: item => item.datasetIndex >= 2,
         },
       },
       tooltip: {
-        backgroundColor: '#05090e',
-        borderColor: '#101e2a',
-        borderWidth: 1,
-        titleColor: '#76B900',
-        bodyColor: '#a8c0cc',
-        titleFont: { family:'JetBrains Mono', size:10 },
-        bodyFont:  { family:'JetBrains Mono', size:10 },
-        padding: 10,
+        backgroundColor:'#fff', borderColor:'#ECEBE7', borderWidth:1,
+        titleColor:'#F3704F', bodyColor:'#2B2B2B',
+        titleFont:{ family:'Poppins', size:10 },
+        bodyFont:{ family:'Poppins', size:10 },
+        padding:10,
         callbacks: {
           label: ctx => {
             if (['hi80','lo80'].includes(ctx.dataset.id)) return null;
             return ` ${ctx.dataset.label}: $${ctx.parsed.y.toFixed(0)}`;
+          },
+          afterBody: items => {
+            const i = items[0] && items[0].dataIndex;
+            const p = fcData[i];
+            if (!p) return '';
+            const lines = [];
+            // 80% confidence band at this hour
+            if (p.upper_80 != null && p.lower_80 != null) {
+              lines.push(`80% band: $${p.lower_80.toFixed(0)}–$${p.upper_80.toFixed(0)}`);
+            }
+            const evs = p.active_events || [];
+            if (evs.length) {
+              const e = evs[0];
+              lines.push(`Event: ${e.event_name}${e.attendance_tier ? ' ('+e.attendance_tier+')' : ''}`);
+              if (e.confidence != null) lines.push(`Confidence: ${(e.confidence*100).toFixed(0)}%`);
+              if (e.customer_mix_shift) {
+                const mix = e.customer_mix_shift.length > 48
+                  ? e.customer_mix_shift.slice(0, 47) + '…' : e.customer_mix_shift;
+                lines.push(`Mix: ${mix}`);
+              }
+            } else {
+              lines.push('No event — baseline hour');
+            }
+            return lines;
           },
         },
       },
     },
     scales: {
       x: {
-        grid: { color:'rgba(16,30,42,0.9)', lineWidth:1 },
-        ticks: {
-          color: '#243646',
-          font: { family:'JetBrains Mono', size:8 },
-          maxRotation: 0,
-          autoSkip: true,
-          maxTicksLimit: 18,
-        },
+        grid:{ color:'rgba(236,235,231,1)', lineWidth:1 },
+        ticks:{ color:'#8A8A8A', font:{ family:'Poppins', size:8 }, maxRotation:0, autoSkip:true, maxTicksLimit:18 },
       },
       y: {
-        grid: { color:'rgba(16,30,42,0.9)', lineWidth:1 },
-        ticks: {
-          color: '#243646',
-          font: { family:'JetBrains Mono', size:8 },
-          callback: v => `$${v}`,
-        },
+        grid:{ color:'rgba(236,235,231,1)', lineWidth:1 },
+        ticks:{ color:'#8A8A8A', font:{ family:'Poppins', size:8 }, callback: v => `$${v}` },
       },
     },
   },
 });
+
+// ── Panel updaters ──────────────────────────────────────────────────────────
+
+function updatePulse(data) {
+  window._pulseData = data;
+
+  // Scheduled events = festivals / sport / culture (NOT disruptions). The
+  // backend already keeps road closures + film permits out of `events`; we also
+  // fold in scored opportunities + dual-signal, then dedupe by id.
+  const rawSched = [
+    ...(data.events        || []),
+    ...(data.opportunities || []),
+    ...(data.dual_signal   || []),
+  ].filter(e => !e.disruption_flag || e.opportunity_flag);
+  scheduledEvents = Array.from(new Map(rawSched.map(e => [e.event_id, e])).values())
+    .sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
+
+  const disruptCount = (data.disruptions || []).length;
+
+  BIZ.lat = data.business_lat;
+  BIZ.lng = data.business_lng;
+
+  // Feed the MapLibre street-congestion heat (rendered beneath the buildings).
+  congestionData = data.street_congestion || [];
+  console.log('[Homecrowd] congestion points:', congestionData.length, 'scheduled events:', scheduledEvents.length);
+  activeEventFilter = 'all';
+  applyCongestion();
+
+  deckInst.setProps({ layers: buildLayers(scheduledEvents) });
+  updatePulsePos(currentViewState);
+  const reset = document.getElementById('rail-reset');
+  if (reset) reset.hidden = true;
+
+  // ── Scheduled events list (right rail) ──
+  const grid = document.getElementById('sched-events');
+  document.getElementById('sched-count').textContent = scheduledEvents.length;
+  grid.replaceChildren();
+  if (scheduledEvents.length > 0) {
+    scheduledEvents.forEach(e => {
+      const card = document.createElement('button');
+      card.className = 'sched-card';
+      card.dataset.id = e.event_id;
+      const d = e.date ? new Date(e.date) : null;
+      const dow = d ? d.toLocaleDateString('en-CA', { weekday: 'short' }) : '—';
+      const day = d ? d.getDate() : '';
+      const mon = d ? d.toLocaleDateString('en-CA', { month: 'short' }) : '';
+      const score = (e.opportunity_score != null) ? `${e.opportunity_score.toFixed(1)}` : '—';
+      const typeLabel = (e.type || 'event').replace(/_/g, ' ');
+      card.innerHTML = `
+        <div class="sc-date"><span>${dow}</span><b>${day}</b><span>${mon}</span></div>
+        <div class="sc-main">
+          <div class="sc-name">${e.event_name || 'Event'}</div>
+          <div class="sc-venue">${e.venue || e.raw_address || 'Toronto'}</div>
+          <div class="sc-tags">
+            <span class="sc-tag type">${typeLabel}</span>
+            <span class="sc-tag tier">${e.attendance_tier || '—'}</span>
+          </div>
+        </div>
+        <div class="sc-score"><b>${score}</b><small>opp</small></div>
+        <a class="sc-deepdive" title="Open the 3D event impact deep-dive">3D impact →</a>`;
+      card.onclick = () => {
+        document.querySelectorAll('.sched-card').forEach(c => c.classList.remove('sel'));
+        card.classList.add('sel');
+        setEventFilter(e.event_id);
+        document.querySelector('.pulse-stage').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      };
+      // Per-event 3D deep-dive: cuOpt action plan + reach ring + crowd→door arcs.
+      const dd = card.querySelector('.sc-deepdive');
+      if (dd) dd.onclick = (ev) => {
+        ev.stopPropagation();   // don't also trigger the card's map-filter click
+        const biz = window.CURRENT_BIZ || 'cafe_roncesvalles';
+        window.open(`/event?biz=${encodeURIComponent(biz)}&id=${encodeURIComponent(e.event_id)}`, '_blank');
+      };
+      grid.appendChild(card);
+    });
+  } else {
+    grid.innerHTML = '<div class="sched-empty">No scheduled events in your radius this window.</div>';
+  }
+
+  // ── Disruption outlook (single LLM synthesis, not a list) ──
+  document.getElementById('disrupt-count').textContent = disruptCount;
+  document.getElementById('disrupt-src').textContent   = data.cue_model || 'Nemotron';
+  document.getElementById('disrupt-overview').textContent =
+    data.disruption_overview || (disruptCount
+      ? `${disruptCount} access disruptions nearby — expect tighter parking; lean on walk-in and delivery.`
+      : 'No access disruptions detected in your radius right now.');
+}
+
+// Full /api/signal response for the current business + the calendar day in
+// focus ('all' = whole 14-day window). The forecast chart and insight panel
+// both re-render off these so the day selector drives everything.
+let signalData = null;
+let selectedDay = 'all';
+
+function updateSignal(data) {
+  signalData = data;
+  selectedDay = 'all';
+
+  // ── Stat tiles ──
+  const peak = data.peak_event;
+  if (peak) {
+    document.getElementById('fc-s1-val').textContent = `+${(peak.lift_pct || 0).toFixed(0)}%`;
+    document.getElementById('fc-s1-sub').textContent = `Confidence ${((peak.confidence || 0) * 100).toFixed(0)}%`;
+    document.getElementById('fc-s1-key').textContent =
+      (peak.event_name || '').slice(0, 30) + (peak.date ? ` · ${peak.date.slice(5)}` : '');
+  } else {
+    document.getElementById('fc-s1-val').textContent = 'N/A';
+    document.getElementById('fc-s1-sub').textContent = 'no major events';
+    document.getElementById('fc-s1-key').textContent = '';
+  }
+
+  const fmt = n => n.toLocaleString(undefined, { maximumFractionDigits: 0 });
+  // Card 2 and Card 3 share ONE basis: the business's own no-event baseline,
+  // so the % always matches the ratio of the two dollar figures.
+  const baseline = data.total_baseline_revenue ?? data.total_generic_revenue ?? 0;
+  document.getElementById('fc-s2-val').textContent = `$${fmt(data.total_forecast_revenue || 0)}`;
+  document.getElementById('fc-s2-sub').textContent = `vs $${fmt(baseline)} with no events`;
+
+  // Hero = the lift on the days events ACTUALLY hit, measured against those same
+  // days' own no-event baseline (opportunity_edge_pct). Substantial and real.
+  // The diluted whole-window figure rides along in the sub-line so both numbers
+  // are visible and honest — neither is inflated.
+  const edge    = data.opportunity_edge_pct ?? 0;
+  const wholeWin = data.net_event_impact_pct ?? data.marquee_vs_generic_delta_pct ?? 0;
+  const s3val = document.getElementById('fc-s3-val');
+  s3val.textContent = `${edge >= 0 ? '+' : ''}${edge.toFixed(1)}%`;
+  s3val.className   = 'ss-v' + (edge >= 0 ? '' : ' neg');
+  document.getElementById('fc-s3-sub').textContent =
+    `on event days · ${wholeWin >= 0 ? '+' : ''}${wholeWin.toFixed(1)}% across full 14 days`;
+
+  // ── 14-day impact calendar (daily aggregation) ──
+  const daysMap = {};
+  (data.hourly_forecast || []).forEach(p => {
+    if (!daysMap[p.date]) {
+      daysMap[p.date] = { dateKey: p.date, date: new Date(p.date), rev: 0, gen: 0,
+                          events: [], lift_pct: 0, peakHour: null, peakLift: -1e9 };
+    }
+    const d = daysMap[p.date];
+    d.rev += p.predicted_revenue;
+    d.gen += p.base_revenue;   // compare each day vs its own no-event baseline
+    if (p.event_lift_pct > d.peakLift) { d.peakLift = p.event_lift_pct; d.peakHour = p.hour; }
+    (p.active_events || []).forEach(e => {
+      if (!d.events.find(x => x.event_id === e.event_id)) d.events.push(e);
+    });
+  });
+  const dailyData = Object.values(daysMap).map(d => {
+    d.lift_pct = d.gen > 0 ? ((d.rev - d.gen) / d.gen) * 100 : 0;
+    return d;
+  });
+  dailyData.sort((a, b) => a.date - b.date);
+  renderImpactCalendar(dailyData);
+
+  // Default view: the full window (chart + insight render here).
+  selectDay('all');
+}
+
+// ── Forecast rendering driven by the day selector ──────────────────────────
+function _fcLabels(points) {
+  const multiDay = new Set(points.map(p => p.date)).size > 1;
+  return points.map((p, i) => {
+    if (multiDay) {
+      const prev = points[i - 1];
+      if (!prev || prev.date !== p.date) return (p.day_of_week || '').slice(0, 3) + ' ' + (p.date || '').slice(5);
+      return p.hour % 4 === 0 ? `${p.hour}h` : '';
+    }
+    return `${p.hour}h`;   // single-day view: label every hour
+  });
+}
+
+function renderForecast(points) {
+  fcData = points;   // tooltip reads this
+  evWindows = points
+    .map((p, i) => p.event_lift_pct !== 0 ? { x: i, positive: p.event_lift_pct > 0 } : null)
+    .filter(Boolean);
+  const seen = new Set();
+  evMarkers = [];
+  points.forEach((p, i) => (p.active_events || []).forEach(e => {
+    if (!seen.has(e.event_id)) {
+      seen.add(e.event_id);
+      evMarkers.push({ x: i, name: e.event_name, tier: e.attendance_tier,
+                       positive: (e.lift_pct != null ? e.lift_pct : 0) >= 0 });
+    }
+  }));
+  forecastChart.data.labels           = _fcLabels(points);
+  forecastChart.data.datasets[0].data = points.map(p => p.upper_80);
+  forecastChart.data.datasets[1].data = points.map(p => p.lower_80);
+  forecastChart.data.datasets[2].data = points.map(p => p.base_revenue);   // no-event baseline line
+  forecastChart.data.datasets[3].data = points.map(p => p.predicted_revenue);
+  // Chart.js can init at 0px when its tab/panel is hidden; force a re-measure
+  // so the line draws as soon as Signal is shown (not only after interaction).
+  forecastChart.resize();
+  forecastChart.update('active');
+}
+
+function _dedupeEvents(points) {
+  const m = new Map();
+  points.forEach(p => (p.active_events || []).forEach(e => { if (!m.has(e.event_id)) m.set(e.event_id, e); }));
+  return [...m.values()];
+}
+
+const _money = n => '$' + (n || 0).toLocaleString(undefined, { maximumFractionDigits: 0 });
+const _impactPill = { high: ['#3f8c68','var(--mint-soft)'], moderate: ['#a8770f','var(--yellow-soft)'],
+                      low: ['#7C83FD','rgba(124,131,253,0.12)'], none: ['#8A8A8A','#F1F0EC'] };
+
+// Detailed explanation rendered from the GENERATED brief (Nemotron) joined to
+// the computed per-event summaries. Lists EVERY event synced from Pulse —
+// including far ones, which read as "no material impact". Re-scopes to a single
+// day when a calendar day is selected.
+function buildInsight(points, dateStr) {
+  const scope = document.getElementById('fc-insight-scope');
+  const insight = document.getElementById('fc-insight');
+  const brief = (signalData && signalData.insight_brief) || { overall: '', events: [] };
+  const summaries = (signalData && signalData.event_summaries) || [];
+  const narrById = {}; (brief.events || []).forEach(e => { narrById[e.event_id] = e; });
+
+  // Which events are in scope: all of them, or just those active on the day.
+  let inScope = summaries;
+  if (dateStr !== 'all') {
+    const ids = new Set();
+    points.forEach(p => (p.active_events || []).forEach(e => ids.add(e.event_id)));
+    inScope = summaries.filter(s => ids.has(s.event_id));
+  }
+
+  // Header summary: the generated overall for the full window; a computed,
+  // factual one-liner for a single day.
+  let summary = '';
+  if (dateStr === 'all') {
+    scope.textContent = `All upcoming events (${summaries.length})`;
+    summary = brief.overall
+      || `${summaries.length} events from your Pulse feed drive this forecast.`;
+    if (signalData && signalData.insight_model && signalData.insight_model !== 'error') {
+      const tag = signalData.insight_model === 'template-fallback' ? 'generated · template fallback' : `generated · ${signalData.insight_model}`;
+      summary += ` <span class="ins-tag">${tag}</span>`;
+    }
+  } else {
+    const d = new Date(dateStr); d.setMinutes(d.getMinutes() + d.getTimezoneOffset());
+    scope.textContent = d.toLocaleDateString('en-CA', { weekday: 'long', month: 'short', day: 'numeric' });
+    const day = dailyByDate[dateStr];
+    if (day) {
+      const lift = day.lift_pct || 0;
+      summary = `On <b>${d.toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric' })}</b> we forecast `
+        + `<b>${_money(day.rev)}</b> vs a <b>${_money(day.gen)}</b> generic baseline — a `
+        + `<b style="color:${lift >= 0 ? '#3f8c68' : 'var(--coral-deep)'}">${lift >= 0 ? '+' : ''}${lift.toFixed(1)}%</b> swing`
+        + (day.peakHour != null ? `, peaking around <b>${day.peakHour}:00</b>.` : '.');
+    }
+  }
+
+  if (!inScope.length) {
+    insight.innerHTML = `<div class="ins-summary">${summary || ''}</div>`
+      + `<div class="ins-mix" style="margin-top:8px">No events ${dateStr === 'all' ? 'in this window' : 'this day'} — steady baseline trading, run a normal shift.</div>`;
+    return;
+  }
+
+  const cards = inScope.map(s => {
+    const lp = (s.lift_pct || 0);
+    const col = lp >= 0 ? '#3f8c68' : 'var(--coral-deep)';
+    const dist = (s.distance_m || 0) >= 1000 ? `${(s.distance_m/1000).toFixed(1)} km` : `${Math.round(s.distance_m||0)} m`;
+    const ph = (s.peak_hours && s.peak_hours.length) ? s.peak_hours.slice(0, 4).map(h => h + ':00').join(', ') : '';
+    const conf = (s.confidence != null) ? (s.confidence * 100).toFixed(0) + '%' : '—';
+    const [pc, pbg] = _impactPill[s.impact_level] || _impactPill.none;
+    const n = narrById[s.event_id] || {};
+    const narrative = n.narrative || '';
+    const ops = n.ops_note || '';
+    return `<div class="ins-event">
+      <div class="ins-evhead">
+        <b>${s.event_name}</b>
+        <span class="ins-lift" style="color:${col}">${lp >= 0 ? '+' : ''}${lp.toFixed(0)}%</span>
+      </div>
+      <div class="ins-meta">
+        <span class="ins-chip" style="color:${pc};background:${pbg}">${s.impact_level} impact</span>
+        <span class="ins-chip">${(s.event_type||'').replace(/_/g,' ')}</span>
+        <span class="ins-chip">${dist} away</span>
+        ${s.attendance_tier ? `<span class="ins-chip">${s.attendance_tier} crowd</span>` : ''}
+        <span class="ins-chip">${conf} conf</span>
+        ${ph ? `<span class="ins-chip">peak ${ph}</span>` : ''}
+      </div>
+      ${narrative ? `<div class="ins-body">${narrative}</div>` : ''}
+      ${s.customer_mix_shift ? `<div class="ins-mix"><b>Customer mix:</b> ${s.customer_mix_shift}</div>` : ''}
+      ${ops ? `<div class="ins-ops">${ops}</div>` : ''}
+    </div>`;
+  }).join('');
+
+  insight.innerHTML = `<div class="ins-summary">${summary}</div>${cards}`;
+}
+
+// Focus the forecast + insight on one calendar day ('all' = full 14-day window).
+function selectDay(dateStr) {
+  if (!signalData) return;
+  selectedDay = dateStr;
+  const all = signalData.hourly_forecast || [];
+  const pts = dateStr === 'all' ? all : all.filter(p => p.date === dateStr);
+  const shown = pts.length ? pts : all;
+  renderForecast(shown);
+  buildInsight(shown, pts.length ? dateStr : 'all');
+  document.getElementById('fc-window-label').textContent =
+    dateStr === 'all' ? '14-day window · all events' : 'Single-day view · tap “Full window” to zoom out';
+  const rb = document.getElementById('fc-reset');
+  if (rb) rb.hidden = (dateStr === 'all');
+  document.querySelectorAll('#impact-calendar .cal-row').forEach(c =>
+    c.classList.toggle('sel', dateStr !== 'all' && c.dataset.dateKey === dateStr));
+}
+
+function updateCue(data) {
+  const model = data.model_used ? ` · ${data.model_used}` : '';
+  document.getElementById('cue-sub').textContent =
+    `Nemotron${model} · Generated at ${new Date(data.generated_at).toLocaleTimeString()}`;
+  document.getElementById('cue-disruption-summary').textContent =
+    data.disruption_summary || "No disruption summary available.";
+
+  // Headline (Scout ops brief)
+  const headlineEl = document.getElementById('cue-headline');
+  const headline = data.ops_brief && data.ops_brief.headline;
+  if (headline) {
+    headlineEl.textContent = headline;
+    headlineEl.style.display = 'block';
+  } else {
+    headlineEl.style.display = 'none';
+  }
+
+  // Action plan: per-day playbook when daily_plan is present, else the legacy
+  // single-shot ops brief (older cached responses still render).
+  const ops = data.ops_brief || {};
+  const opsWrap = document.getElementById('cue-ops-wrap');
+  const hoursEl = document.getElementById('cue-hours');
+  const staffEl = document.getElementById('cue-staffing');
+  const invEl   = document.getElementById('cue-inventory');
+  const dayPlan = (ops.daily_plan || []);
+  const useDays = dayPlan.length > 0;
+  staffEl.replaceChildren();
+  invEl.replaceChildren();
+
+  if (useDays) {
+    renderCueDays(dayPlan);
+  } else {
+    // ── Legacy fallback: single staffing/inventory/hours block ──
+    document.getElementById('cue-plan-title').style.display = 'none';
+    document.getElementById('cue-day-switcher').style.display = 'none';
+    document.getElementById('cue-day-focus').style.display = 'none';
+    document.getElementById('cue-prep').style.display = 'none';
+    document.getElementById('cue-day-alerts').style.display = 'none';
+
+    if (ops.hours_recommendation) {
+      hoursEl.innerHTML = `🕒 <b>${ops.hours_recommendation}</b>` +
+        (ops.hours_reason ? ` — ${ops.hours_reason}` : '');
+      hoursEl.style.display = 'block';
+    } else {
+      hoursEl.style.display = 'none';
+    }
+
+    (ops.staffing || []).forEach(s => {
+      const row = document.createElement('div');
+      row.style.cssText = 'padding:10px 0;border-bottom:1px solid var(--line);';
+      row.innerHTML =
+        `<div style="font-weight:600;font-size:14px;color:var(--ink)">${s.shift} · ` +
+        `<span style="color:var(--peri-deep)">${s.headcount} staff</span>` +
+        (s.role ? ` · ${s.role}` : '') + `</div>` +
+        (s.note ? `<div style="font-size:12.5px;color:var(--muted);margin-top:2px">${s.note}</div>` : '');
+      staffEl.appendChild(row);
+    });
+
+    const PRI = { high: 'var(--coral-deep)', medium: 'var(--yellow)', low: 'var(--mint-deep)' };
+    (ops.inventory || []).forEach(i => {
+      const row = document.createElement('div');
+      row.style.cssText = 'padding:10px 0;border-bottom:1px solid var(--line);';
+      const dot = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${PRI[i.priority] || 'var(--faint)'};margin-right:7px;"></span>`;
+      row.innerHTML =
+        `<div style="font-weight:600;font-size:14px;color:var(--ink)">${dot}${i.item}</div>` +
+        (i.quantity ? `<div style="font-size:12.5px;color:var(--muted);margin-top:2px;margin-left:15px">${i.action ? i.action + ' · ' : ''}${i.quantity}</div>` : '');
+      invEl.appendChild(row);
+    });
+  }
+
+  // Permit opportunity (city URL + 3-step guide)
+  const permitEl = document.getElementById('cue-permit');
+  const permit = ops.permit_opportunity;
+  if (permit && permit.permit_type) {
+    const steps = (permit.steps || []).map(s => `<li style="margin:2px 0">${s}</li>`).join('');
+    const nearby = (permit.city_permits_nearby || []);
+    const nearbyHtml = nearby.length
+      ? `<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--mint)">` +
+        `<div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--mint-deep)">Active City permits nearby · Toronto Open Data</div>` +
+        `<ul style="font-size:12.5px;color:var(--ink-soft);margin:6px 0 0 16px;padding:0">` +
+        nearby.map(n => `<li style="margin:2px 0">${n}</li>`).join('') + `</ul></div>`
+      : '';
+    permitEl.innerHTML =
+      `<div class="rail-h" style="color:var(--mint-deep);margin-bottom:6px">Permits needed</div>` +
+      `<div style="font-weight:700;font-size:14px;color:var(--ink)">${permit.permit_type}</div>` +
+      (permit.projected_revenue ? `<div style="font-size:12.5px;color:var(--ink-soft);margin-top:2px">Projected: ${permit.projected_revenue}${permit.apply_by ? ` · apply by ${permit.apply_by}` : ''}</div>` : '') +
+      (steps ? `<ol style="font-size:12.5px;color:var(--ink-soft);margin:8px 0 8px 18px;padding:0">${steps}</ol>` : '') +
+      (permit.apply_at ? `<a href="${permit.apply_at}" target="_blank" rel="noopener" style="font-size:12.5px;font-weight:600;color:var(--mint-deep)">Apply on toronto.ca →</a>` : '') +
+      nearbyHtml;
+    permitEl.style.display = 'block';
+  } else {
+    permitEl.style.display = 'none';
+  }
+
+  opsWrap.style.display =
+    (useDays || ops.hours_recommendation || (ops.staffing || []).length || (ops.inventory || []).length || (permit && permit.permit_type)) ? 'block' : 'none';
+
+  // Phone mockup: Marquee (Nemotron) vs Generic AI — the PRD centrepiece
+  const pm = data.phone_mockup;
+  const pc = document.getElementById('cue-phone-compare');
+  if (pm && (pm.marquee_post_text || '').trim()) {
+    const GRADS = {
+      portugal_red_green: 'linear-gradient(135deg,#006600,#FF0000)',
+      caribbean:          'linear-gradient(135deg,#00A86B,#FFD700,#E03C31)',
+      film_gold:          'linear-gradient(135deg,#1a1a1a,#C9A227)',
+      neutral_warm:       'linear-gradient(135deg,#FD937B,#98B7ED)'
+    };
+    document.getElementById('ph-lang-badge').textContent = pm.marquee_language_badge || '';
+    document.getElementById('ph-m-av').textContent   = pm.marquee_avatar || 'M';
+    document.getElementById('ph-m-name').textContent = pm.marquee_business_name || data.business_name || 'Business';
+    document.getElementById('ph-m-img').style.background = GRADS[pm.marquee_gradient] || GRADS.neutral_warm;
+    document.getElementById('ph-m-img').textContent = '';
+    document.getElementById('ph-m-cap').textContent  = pm.marquee_post_text || '';
+    document.getElementById('ph-m-tags').textContent = pm.marquee_hashtags || '';
+    document.getElementById('ph-m-char').textContent = `${pm.marquee_char_count || (pm.marquee_post_text||'').length} chars`;
+    document.getElementById('ph-g-cap').textContent  = pm.generic_post_text || '';
+    document.getElementById('ph-g-tags').textContent = pm.generic_hashtags || '';
+    document.getElementById('ph-g-char').textContent = `${pm.generic_char_count || (pm.generic_post_text||'').length} chars`;
+    pc.style.display = 'flex';
+  } else {
+    pc.style.display = 'none';
+  }
+
+  // Marketing assets (Scout-aware Cue output)
+  const wrap = document.getElementById('cue-assets-wrap');
+  const assetsEl = document.getElementById('cue-assets');
+  const assets = data.marketing_assets || [];
+  assetsEl.replaceChildren();
+  if (assets.length) {
+    assets.forEach(a => {
+      const card = document.createElement('div');
+      card.className = 'cue-asset';
+      const plat = document.createElement('div');
+      plat.className = 'ca-plat';
+      plat.textContent = (a.platform || '').replace(/_/g, ' ');
+      const body = document.createElement('div');
+      body.className = 'ca-body';
+      body.textContent = a.content || '';
+      card.appendChild(plat);
+      card.appendChild(body);
+      if (a.hashtags && a.hashtags.length) {
+        const tags = document.createElement('div');
+        tags.className = 'ca-tags';
+        tags.textContent = a.hashtags.join(' ');
+        card.appendChild(tags);
+      }
+      assetsEl.appendChild(card);
+    });
+    const badge = document.getElementById('cue-lang-badge');
+    badge.textContent = data.language_selected
+      ? `${data.language_selected}${data.language_reason ? ' — ' + data.language_reason : ''}` : '';
+    wrap.style.display = 'block';
+  } else {
+    wrap.style.display = 'none';
+  }
+}
+
+// ── Cue day-switcher: render the date pills, then the selected day's plan ────
+function renderCueDays(dayPlan) {
+  document.getElementById('cue-plan-title').style.display = 'block';
+  const sw = document.getElementById('cue-day-switcher');
+  sw.replaceChildren();
+  sw.style.display = 'flex';
+  window._cueDayPlan = dayPlan;
+
+  // Default to the event day; fall back to the highest-lift day.
+  let defaultIdx = dayPlan.findIndex(d => d.is_event_day);
+  if (defaultIdx < 0) {
+    let best = -Infinity;
+    dayPlan.forEach((d, i) => { if ((d.lift_pct || 0) > best) { best = d.lift_pct || 0; defaultIdx = i; } });
+    if (defaultIdx < 0) defaultIdx = 0;
+  }
+
+  const evIdx = dayPlan.findIndex(d => d.is_event_day);
+  dayPlan.forEach((d, i) => {
+    const pill = document.createElement('button');
+    pill.type = 'button';
+    pill.className = 'cue-day-pill' + (d.is_event_day ? ' event' : '');
+    const dt = new Date((d.date || '') + 'T00:00:00');
+    const wd = isNaN(dt) ? '' : dt.toLocaleDateString(undefined, { weekday: 'short' });
+    const dd = isNaN(dt) ? (d.date || '?') : dt.getDate();
+    // Short tag relative to the event day so a few pills read at a glance.
+    let tag = '';
+    if (d.is_event_day) tag = 'Event';
+    else if (evIdx >= 0 && i < evIdx) tag = 'Prep';
+    else tag = 'Recovery';
+    pill.innerHTML = `<span class="cdp-dow">${wd}</span><span class="cdp-date">${dd}</span>` +
+      `<span class="cdp-tag">${tag}</span>` +
+      (d.is_event_day ? '<span class="cdp-star">★</span>' : '');
+    pill.addEventListener('click', () => selectCueDay(i));
+    sw.appendChild(pill);
+  });
+
+  selectCueDay(defaultIdx);
+}
+
+function selectCueDay(idx) {
+  const dayPlan = window._cueDayPlan || [];
+  const d = dayPlan[idx];
+  if (!d) return;
+
+  document.querySelectorAll('#cue-day-switcher .cue-day-pill')
+    .forEach((p, i) => p.classList.toggle('active', i === idx));
+
+  // Focus line (label + the day's point)
+  const focusEl = document.getElementById('cue-day-focus');
+  focusEl.textContent = (d.day_label ? d.day_label + ' · ' : '') + (d.focus || '');
+  focusEl.style.display = (d.day_label || d.focus) ? 'block' : 'none';
+
+  // Hours
+  const hoursEl = document.getElementById('cue-hours');
+  if (d.hours && d.hours.recommendation) {
+    const chg = (d.hours.change_from_normal && d.hours.change_from_normal !== 'none')
+      ? ` (${d.hours.change_from_normal})` : '';
+    hoursEl.innerHTML = `🕒 <b>${d.hours.recommendation}</b>${chg}` +
+      (d.hours.why ? ` — ${d.hours.why}` : '');
+    hoursEl.style.display = 'block';
+  } else {
+    hoursEl.style.display = 'none';
+  }
+
+  // Staffing rows: shift · headcount · roles ; why
+  const staffEl = document.getElementById('cue-staffing');
+  staffEl.replaceChildren();
+  (d.staffing || []).forEach(s => {
+    const row = document.createElement('div');
+    row.style.cssText = 'padding:10px 0;border-bottom:1px solid var(--line);';
+    row.innerHTML =
+      `<div style="font-weight:600;font-size:14px;color:var(--ink)">${s.shift} · ` +
+      `<span style="color:var(--peri-deep)">${s.headcount} staff</span>` +
+      (s.roles ? ` · ${s.roles}` : '') + `</div>` +
+      (s.why ? `<div style="font-size:12.5px;color:var(--muted);margin-top:2px">${s.why}</div>` : '');
+    staffEl.appendChild(row);
+  });
+
+  // Inventory rows: item · quantity (priority dot) ; why
+  const invEl = document.getElementById('cue-inventory');
+  invEl.replaceChildren();
+  const PRI = { high: 'var(--coral-deep)', medium: 'var(--yellow)', low: 'var(--mint-deep)' };
+  (d.inventory || []).forEach(i => {
+    const row = document.createElement('div');
+    row.style.cssText = 'padding:10px 0;border-bottom:1px solid var(--line);';
+    const dot = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${PRI[i.priority] || 'var(--faint)'};margin-right:7px;"></span>`;
+    row.innerHTML =
+      `<div style="font-weight:600;font-size:14px;color:var(--ink)">${dot}${i.item}` +
+      (i.quantity ? ` · <span style="color:var(--ink-soft)">${i.quantity}</span>` : '') + `</div>` +
+      (i.why ? `<div style="font-size:12.5px;color:var(--muted);margin-top:2px;margin-left:15px">${i.why}</div>` : '');
+    invEl.appendChild(row);
+  });
+
+  // Prep checklist
+  const prepEl = document.getElementById('cue-prep');
+  if ((d.prep_tasks || []).length) {
+    prepEl.innerHTML = '<div class="rail-h" style="margin:4px 0 8px">Prep checklist</div>' +
+      d.prep_tasks.map(t =>
+        `<label style="display:flex;gap:8px;align-items:flex-start;padding:5px 0;font-size:13.5px;color:var(--ink-soft);line-height:1.45">` +
+        `<input type="checkbox" style="margin-top:3px;accent-color:var(--mint-deep)"><span>${t}</span></label>`
+      ).join('');
+    prepEl.style.display = 'block';
+  } else {
+    prepEl.style.display = 'none';
+  }
+
+  // That day's alerts (named closures + concrete response)
+  const alEl = document.getElementById('cue-day-alerts');
+  if ((d.alerts || []).length) {
+    alEl.innerHTML = d.alerts.map(a =>
+      `<div style="margin-top:8px;padding:10px 12px;background:var(--coral-soft,rgba(253,147,123,.14));border-left:3px solid var(--coral-deep);border-radius:8px;font-size:13px;color:var(--ink);line-height:1.45">⚠️ ${a}</div>`
+    ).join('');
+    alEl.style.display = 'block';
+  } else {
+    alEl.style.display = 'none';
+  }
+}
+
+// ── Main business loader ───────────────────────────────────────────────────
+async function loadBusiness(bizId) {
+  window.CURRENT_BIZ = bizId;   // for the per-event 3D deep-dive links
+  const overlay = document.getElementById('loading-overlay');
+  overlay.classList.remove('hidden');
+
+  document.querySelectorAll('.biz-tab').forEach(t =>
+    t.classList.toggle('active', t.dataset.biz === bizId));
+
+  const meta = BIZ_META[bizId];
+  BIZ.lat = meta.lat;
+  BIZ.lng = meta.lng;
+  document.getElementById('hd-biz-name').textContent   = meta.label.toUpperCase();
+
+  const stepPulse = document.getElementById('step-pulse');
+  const stepSignal = document.getElementById('step-signal');
+  const stepCue = document.getElementById('step-cue');
+  
+  [stepPulse, stepSignal, stepCue].forEach(s => {
+      s.className = 'loading-step';
+      s.querySelector('.step-icon').textContent = '○';
+  });
+
+  try {
+    stepPulse.classList.add('active');
+    stepPulse.querySelector('.step-icon').textContent = '●';
+    document.getElementById('loading-sub').textContent = `Running Pulse agent for ${meta.label}…`;
+    
+    const pulseRes = await fetch(`/api/pulse?business_id=${bizId}`);
+    if (!pulseRes.ok) throw new Error(`Pulse ${pulseRes.status}`);
+    const pulse = await pulseRes.json();
+    
+    stepPulse.classList.remove('active');
+    stepPulse.classList.add('done');
+    stepPulse.querySelector('.step-icon').textContent = '✓';
+    
+    stepSignal.classList.add('active');
+    stepSignal.querySelector('.step-icon').textContent = '●';
+    document.getElementById('loading-sub').textContent = `Running Signal agent for ${meta.label}…`;
+    
+    const signalRes = await fetch(`/api/signal?business_id=${bizId}`);
+    if (!signalRes.ok) throw new Error(`Signal ${signalRes.status}`);
+    const signal = await signalRes.json();
+    
+    stepSignal.classList.remove('active');
+    stepSignal.classList.add('done');
+    stepSignal.querySelector('.step-icon').textContent = '✓';
+    
+    stepCue.classList.add('active');
+    stepCue.querySelector('.step-icon').textContent = '●';
+    document.getElementById('loading-sub').textContent = `Running Cue agent for ${meta.label}…`;
+    
+    const cueRes = await fetch(`/api/cue?business_id=${bizId}`);
+    if (!cueRes.ok) throw new Error(`Cue ${cueRes.status}`);
+    const cue = await cueRes.json();
+    
+    stepCue.classList.remove('active');
+    stepCue.classList.add('done');
+    stepCue.querySelector('.step-icon').textContent = '✓';
+
+    updatePulse(pulse);
+    updateSignal(signal);
+    updateCue(cue);
+    if (window.renderOwnerConsole) renderOwnerConsole(bizId, pulse);
+  } catch (err) {
+    console.error('[marquee] load failed:', err);
+    document.getElementById('fc-insight').textContent =
+      `Error: ${err.message}. Check server logs.`;
+  } finally {
+    overlay.classList.add('hidden');
+  }
+}
+
+// ── Tab click handlers ─────────────────────────────────────────────────────
+document.querySelectorAll('.biz-tab').forEach(tab => {
+  tab.addEventListener('click', () => loadBusiness(tab.dataset.biz));
+});
+
+// ── Init ───────────────────────────────────────────────────────────────────
+setTimeout(() => updatePulsePos(INIT_VIEW), 400);
+
+  // Tab logic
+  document.querySelectorAll('.tab').forEach(t => {
+    t.addEventListener('click', () => {
+      document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
+      document.querySelectorAll('.tab-panel').forEach(x => x.classList.remove('active'));
+      t.classList.add('active');
+      document.getElementById('tab-' + t.dataset.tab).classList.add('active');
+      // The forecast chart may have initialised at 0px while Signal was hidden;
+      // re-measure now that the panel is visible so the line draws immediately.
+      if (t.dataset.tab === 'signal' && typeof forecastChart !== 'undefined') {
+        requestAnimationFrame(() => forecastChart.resize());
+      }
+    });
+  });
+  
+  // Biz menu logic
+  const bizBtn = document.getElementById('biz-btn');
+  const bizMenu = document.getElementById('biz-menu');
+  bizBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    bizMenu.classList.toggle('open');
+    bizBtn.classList.toggle('open');
+  });
+  document.addEventListener('click', () => {
+    bizMenu.classList.remove('open');
+    bizBtn.classList.remove('open');
+  });
+  
+  function wireBizOpt(opt) {
+    opt.addEventListener('click', () => {
+       document.querySelectorAll('.biz-opt').forEach(o => o.classList.remove('sel'));
+       opt.classList.add('sel');
+       bizBtn.querySelector('.biz-name').textContent = opt.querySelector('b').textContent;
+    });
+  }
+  document.querySelectorAll('.biz-opt').forEach(wireBizOpt);
+
+  // Add a Scout-onboarded business to the switcher menu (idempotent).
+  function addBizToSwitcher(bizId, label) {
+    if (document.querySelector(`.biz-opt[data-biz="${bizId}"]`)) return;
+    const btn = document.createElement('button');
+    btn.className = 'biz-opt biz-tab';
+    btn.dataset.id = bizId;
+    btn.dataset.biz = bizId;
+    btn.innerHTML = `<span><b>${label}</b></span>`;
+    btn.addEventListener('click', () => loadBusiness(bizId));
+    wireBizOpt(btn);
+    bizMenu.appendChild(btn);
+  }
+
+  // ── Scout onboarding ──────────────────────────────────────────────────────
+  const scoutOverlay = document.getElementById('scout-overlay');
+  const scoutForm    = document.getElementById('scout-form');
+  const scoutInput   = document.getElementById('scout-input');
+  const scoutSubmit  = document.getElementById('scout-submit');
+  const scoutSteps   = document.getElementById('scout-steps');
+  const scoutError   = document.getElementById('scout-error');
+
+  function scoutStep(n, state) {
+    const el = document.getElementById('sc-step-' + n);
+    if (!el) return;
+    el.className = 'scout-step' + (state ? ' ' + state : '');
+    el.querySelector('.sc-ic').textContent = state === 'done' ? '✓' : (state === 'active' ? '●' : '○');
+  }
+
+  function onScoutComplete(data) {
+    const bid = data.business_id;
+    window.CURRENT_BIZ = bid;   // for the per-event 3D deep-dive links
+    const p   = data.business_profile || {};
+    const label = p.name || bid;
+
+    BIZ_META[bid] = { lat: p.lat, lng: p.lng, label };
+    addBizToSwitcher(bid, label);
+
+    // Mark the new business as selected in the switcher.
+    document.querySelectorAll('.biz-opt').forEach(o =>
+      o.classList.toggle('sel', o.dataset.biz === bid));
+    bizBtn.querySelector('.biz-name').textContent = label;
+
+    // Header + map position.
+    document.getElementById('hd-biz-name').textContent   = label.toUpperCase();
+    BIZ.lat = p.lat; BIZ.lng = p.lng;
+
+    // Render the three panels directly from the returned results (no re-fetch).
+    try { updatePulse(data.pulse_result || {}); }  catch (e) { console.error('pulse', e); }
+    try { updateSignal(data.signal_result || {}); } catch (e) { console.error('signal', e); }
+    try { updateCue(data.cue_result || {}); }       catch (e) { console.error('cue', e); }
+    if (window.renderOwnerConsole)
+      renderOwnerConsole(bid, data.pulse_result || {}, data.business_profile || {});
+
+    scoutOverlay.classList.add('hidden');
+    // The loading-overlay ("Scanning Toronto Events") is visible by default and
+    // is only ever hidden by loadBusiness(); the Scout flow renders panels
+    // directly and never calls it, so hide it here or it covers the dashboard.
+    document.getElementById('loading-overlay').classList.add('hidden');
+    setTimeout(() => updatePulsePos(currentViewState), 200);
+  }
+
+  const scoutElapsed = document.getElementById('scout-elapsed');
+
+  // Shared Scout pipeline — driven by BOTH the opening overlay form and the
+  // in-dashboard "Analyze a business" search. Shows progress on the scout
+  // overlay either way.
+  let scoutBusy = false;
+  async function analyzeBusiness(name) {
+    if (!name || scoutBusy) return;
+    scoutBusy = true;
+    scoutInput.value = name;                       // reflect in the overlay input
+    scoutOverlay.classList.remove('hidden');       // show progress (no-op if already visible)
+    scoutError.textContent = '';
+    scoutSubmit.disabled = true;
+    scoutSubmit.textContent = 'Analyzing…';
+    scoutSteps.style.display = 'flex';
+    scoutElapsed.style.display = 'block';
+    scoutStep(1, 'active'); scoutStep(2, ''); scoutStep(3, '');
+
+    // The pipeline is a single request; advance the step labels optimistically
+    // so the user sees Scout → Signal → Cue progress while it runs.
+    const timers = [
+      setTimeout(() => { scoutStep(1, 'done'); scoutStep(2, 'active'); }, 6000),
+      setTimeout(() => { scoutStep(2, 'done'); scoutStep(3, 'active'); }, 11000),
+    ];
+
+    // A live elapsed counter so the screen never looks frozen, plus a note that
+    // the first analysis is slower while the local Nemotron model warms up.
+    const started = Date.now();
+    const tick = setInterval(() => {
+      const s = Math.round((Date.now() - started) / 1000);
+      const note = s > 20 ? ' · first run is slower while the local model warms up' : '';
+      scoutElapsed.textContent = `Working on local Nemotron… ${s}s${note}`;
+    }, 1000);
+    scoutElapsed.textContent = 'Working on local Nemotron… 0s';
+
+    // Hard client-side timeout so the screen can never spin forever: if the
+    // backend hangs (model busy/cold), abort and surface a retryable error.
+    const ctrl = new AbortController();
+    const abortTimer = setTimeout(() => ctrl.abort(), 180000);
+    const cleanup = () => { timers.forEach(clearTimeout); clearInterval(tick); clearTimeout(abortTimer); };
+
+    try {
+      const addrEl = document.getElementById('scout-address');
+      const address = addrEl ? addrEl.value.trim() : '';
+      const res = await fetch('/api/onboard-scout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ business_name: name, city: 'Toronto', address }),
+        signal: ctrl.signal,
+      });
+      cleanup();
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || ('HTTP ' + res.status));
+      }
+      const data = await res.json();
+      scoutStep(1, 'done'); scoutStep(2, 'done'); scoutStep(3, 'done');
+      onScoutComplete(data);
+    } catch (err) {
+      cleanup();
+      console.error('[scout] onboarding failed:', err);
+      const msg = err.name === 'AbortError'
+        ? 'This took too long (the local model may be busy). Please try again.'
+        : 'Could not analyze that business: ' + err.message;
+      scoutError.textContent = msg;
+      scoutSubmit.disabled = false;
+      scoutSubmit.textContent = 'Analyze My Business';
+      scoutSteps.style.display = 'none';
+      scoutElapsed.style.display = 'none';
+    } finally {
+      scoutBusy = false;
+    }
+  }
+
+  // Opening overlay form → analyze.
+  scoutForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    analyzeBusiness(scoutInput.value.trim());
+  });
+
+  document.getElementById('scout-skip').addEventListener('click', () => {
+    scoutOverlay.classList.add('hidden');
+    loadBusiness('cafe_roncesvalles');
+  });
+
+  // Hand-off from the landing page: /?analyze=<business name> runs Scout for
+  // that business immediately (the landing-page search navigates here).
+  const _analyzeParam = new URLSearchParams(location.search).get('analyze');
+  if (_analyzeParam && _analyzeParam.trim()) {
+    analyzeBusiness(_analyzeParam.trim());
+  }
+
+  // ── Live NVIDIA acceleration strip (nav) ──────────────────────────────────
+  // One glance tells a judge the demo is GPU-live: which cu* paths are active,
+  // the local Nemotron model, and the agent-eval pass-rate (Verifiers).
+  (async function loadAccelNav() {
+    const host = document.getElementById('accel-nav');
+    if (!host) return;
+    try {
+      const nv = await (await fetch('/api/nvidia')).json();
+      const live = (nv.badges || []).filter(b => b.active).map(b => b.name);
+      const gpu = nv.platform && nv.platform.includes('GB10') ? 'GB10' : 'NVIDIA';
+      let html = `<span class="an-badge on"><span class="dot"></span><span class="an-gpu">${gpu}</span></span>`;
+      ['cuDF','cuML','cuOpt','cuSpatial'].forEach(n => {
+        const on = live.includes(n);
+        html += `<span class="an-badge ${on?'on':''}" title="${on?'GPU active':'CPU fallback'}"><span class="dot"></span>${n}</span>`;
+      });
+      if (live.includes('Nemotron'))
+        html += `<span class="an-badge on"><span class="dot"></span>Nemotron</span>`;
+      host.innerHTML = html;
+    } catch (_) { host.innerHTML = ''; }
+    // Agent-eval pass-rate (Verifiers). cached_only → never triggers the
+    // GPU-heavy suite on page load (that would contend with live onboarding and
+    // blow the Cue timeout); the badge appears only once the report is cached.
+    try {
+      const v = await (await fetch('/api/verify?cached_only=true')).json();
+      if (v && v.pass_rate != null) {
+        const pct = Math.round(v.pass_rate * 100);
+        host.insertAdjacentHTML('beforeend',
+          `<span class="an-badge on" title="Verifiers agent-eval pass-rate"><span class="dot"></span>agents ${pct}%</span>`);
+      }
+    } catch (_) {}
+  })();
+
+</script>
+
+<!-- ====================================================================== -->
+<!-- Owner console: event selector, AI-reasoned permits + scraped activity,  -->
+<!-- and owner-managed employees / shifts / inventory. Self-contained;       -->
+<!-- hooks in via window.renderOwnerConsole (called from loadBusiness and     -->
+<!-- the Scout onboarding completion).                                        -->
+<!-- ====================================================================== -->
+<script>
+(function () {
+  const OC = { biz: null, events: [], selected: '', employees: [], inventory: [] };
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, c =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const km = (m) => (m == null ? '' : (m >= 1000 ? (m / 1000).toFixed(1) + 'km' : Math.round(m) + 'm'));
+
+  async function api(path, opts) {
+    const res = await fetch(path, opts);
+    if (!res.ok) {
+      const e = await res.json().catch(() => ({}));
+      throw new Error(e.detail || ('HTTP ' + res.status));
+    }
+    return res.json();
+  }
+
+  // Collect the dated events Pulse surfaced, deduped, for the event dropdown.
+  function gatherEvents(pulse) {
+    const seen = new Set(), out = [];
+    ['events', 'opportunities', 'dual_signal', 'disruptions'].forEach(bucket => {
+      (pulse && pulse[bucket] || []).forEach(e => {
+        const id = String(e.event_id);
+        if (e.date && !seen.has(id)) {
+          seen.add(id);
+          out.push({ event_id: id, name: e.event_name || 'Event', date: String(e.date).slice(0, 10), distance_m: e.distance_m });
+        }
+      });
+    });
+    out.sort((a, b) => a.date.localeCompare(b.date));
+    return out;
+  }
+
+  function populateEventSelect() {
+    const sel = $('cue-event-select');
+    if (!OC.events.length) { sel.innerHTML = '<option value="">No dated events nearby</option>'; return; }
+    sel.innerHTML = OC.events.map(e =>
+      `<option value="${esc(e.event_id)}">${esc(e.name)} — ${esc(e.date)}${e.distance_m != null ? ' · ' + km(e.distance_m) : ''}</option>`
+    ).join('');
+    // Default to nearest upcoming (first event today-or-later, else first).
+    const today = new Date().toISOString().slice(0, 10);
+    const upcoming = OC.events.find(e => e.date >= today) || OC.events[0];
+    OC.selected = upcoming.event_id;
+    sel.value = OC.selected;
+  }
+
+  // --- Permits ---------------------------------------------------------------
+  async function loadPermits() {
+    const consider = $('permits-consider-body'), nearby = $('permits-nearby-body');
+    consider.innerHTML = '<div class="oc-empty">Reasoning on local Nemotron…</div>';
+    nearby.innerHTML = '<div class="oc-empty">Loading…</div>';
+    try {
+      const d = await api(`/api/permits?business_id=${encodeURIComponent(OC.biz)}&event_id=${encodeURIComponent(OC.selected)}`);
+      consider.innerHTML = (d.permits_to_consider || []).map(p =>
+        `<div class="oc-permit-item">
+           <a href="${esc(p.city_url)}" target="_blank" rel="noopener">${esc(p.permit_type)} ↗</a>
+           <div class="why">${esc(p.why_relevant)}</div>
+         </div>`).join('') || '<div class="oc-empty">No relevant permits.</div>';
+      const srcNote = $('permits-consider-card').querySelector('.oc-note');
+      const src = d.permits_source === 'deterministic_fallback' ? 'rule-based fallback (model unavailable)' : 'Nemotron';
+      srcNote.textContent = `AI-reasoned (${src}) from your business type — not legal advice. Verify directly with the city.`;
+      const act = d.nearby_permit_activity || [];
+      nearby.innerHTML = act.map(a =>
+        `<div class="oc-permit-item">
+           <div><b>${esc(a.name)}</b> <span style="color:var(--muted)">· ${esc(a.category)}</span></div>
+           <div class="why">${esc(a.address || '')}${a.date ? ' · ' + esc(a.date) : ''} · ${km(a.distance_m)} away</div>
+         </div>`).join('') || '<div class="oc-empty">No permit activity within 2.5km.</div>';
+      updateConfirmPermitCount(act.length);
+    } catch (err) {
+      consider.innerHTML = `<div class="oc-empty">Permit reasoning failed: ${esc(err.message)}</div>`;
+      nearby.innerHTML = '<div class="oc-empty">Unavailable.</div>';
+    }
+  }
+
+  // --- Employees -------------------------------------------------------------
+  function renderEmployees() {
+    const rows = OC.employees.map(e => `
+      <tr><td>${esc(e.name)}</td><td>${esc(e.role)}</td><td>$${esc(e.hourly_rate)}</td>
+      <td>${esc(e.max_hours_per_shift)}h</td>
+      <td><button class="oc-btn ghost tiny" data-del-emp="${esc(e.id)}">✕</button></td></tr>`).join('');
+    $('emp-body').innerHTML = `
+      <table class="oc-tbl"><thead><tr><th>Name</th><th>Role</th><th>Rate</th><th>Max</th><th></th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="5" class="oc-empty">No staff yet — add your team below.</td></tr>'}</tbody></table>
+      <div class="oc-row-form">
+        <input id="emp-name" placeholder="Name"><input id="emp-role" placeholder="Role">
+        <input id="emp-rate" type="number" step="0.5" placeholder="$/h">
+        <input id="emp-max" type="number" step="0.5" placeholder="Max h" value="8">
+        <button class="oc-btn" id="emp-add">Add</button>
+      </div>
+      <div class="oc-note">Private to you. cuOpt schedules only the people you list; Nemotron reasons about who's available.</div>`;
+    $('emp-add').onclick = addEmployee;
+    $('emp-body').querySelectorAll('[data-del-emp]').forEach(b =>
+      b.onclick = () => delEmployee(b.dataset.delEmp));
+  }
+  async function addEmployee() {
+    const body = {
+      name: $('emp-name').value.trim(), role: $('emp-role').value.trim(),
+      hourly_rate: parseFloat($('emp-rate').value) || 0,
+      max_hours_per_shift: parseFloat($('emp-max').value) || 8,
+    };
+    if (!body.name) return;
+    const d = await api(`/api/employees?business_id=${encodeURIComponent(OC.biz)}`,
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    OC.employees = d.employees; renderEmployees(); loadShifts();
+  }
+  async function delEmployee(id) {
+    const d = await api(`/api/employees/${id}?business_id=${encodeURIComponent(OC.biz)}`, { method: 'DELETE' });
+    OC.employees = d.employees; renderEmployees(); loadShifts();
+  }
+
+  // --- Shifts (cuOpt skeleton + owner assignment) ----------------------------
+  async function loadShifts() {
+    const body = $('shift-body');
+    body.innerHTML = '<div class="oc-empty">Solving with cuOpt…</div>';
+    try {
+      const [skel, saved] = await Promise.all([
+        api(`/api/shifts/skeleton?business_id=${encodeURIComponent(OC.biz)}&event_id=${encodeURIComponent(OC.selected)}`),
+        api(`/api/shifts?business_id=${encodeURIComponent(OC.biz)}`),
+      ]);
+      const empOpts = OC.employees.map(e => `<option value="${esc(e.id)}">${esc(e.name)}</option>`).join('');
+      const skelRows = (skel.skeleton || []).map((s, i) => `
+        <tr><td>${esc(s.start_time)}–${esc(s.end_time)}</td><td>${esc(s.role)}</td>
+        <td><select data-slot="${i}">${'<option value="">— assign —</option>' + empOpts}</select></td></tr>`).join('');
+      const savedRows = (saved.shifts || []).filter(s => s.employee_id).map(s => {
+        const emp = OC.employees.find(e => e.id === s.employee_id);
+        return `<tr><td>${esc(s.start_time)}–${esc(s.end_time)}</td><td>${esc(emp ? emp.name : 'assigned')}</td>
+        <td><button class="oc-btn ghost tiny" data-del-shift="${esc(s.id)}">✕</button></td></tr>`;
+      }).join('');
+      body.innerHTML = `
+        <div style="font-size:11px;color:var(--peri-deep);font-weight:600;margin-bottom:6px">Recommended by cuOpt${skel.solver ? ' (' + esc(skel.solver) + ')' : ''} — assign your staff below</div>
+        <table class="oc-tbl"><thead><tr><th>Block</th><th>Role</th><th>Assign</th></tr></thead>
+        <tbody>${skelRows || '<tr><td colspan="3" class="oc-empty">Pick an event to get a skeleton.</td></tr>'}</tbody></table>
+        ${savedRows ? `<div style="font-size:11px;color:var(--coral-deep);font-weight:600;margin:12px 0 6px">Your assigned shifts</div>
+        <table class="oc-tbl"><tbody>${savedRows}</tbody></table>` : ''}
+        ${skel.binding_constraints && skel.binding_constraints.length ? `<div class="oc-note">Plan is <b>${esc(skel.binding_constraints.join(', '))}</b>-bound.</div>` : ''}`;
+      body.querySelectorAll('select[data-slot]').forEach(sel => {
+        sel.onchange = () => {
+          if (!sel.value) return;
+          const slot = skel.skeleton[+sel.dataset.slot];
+          assignShift(slot, sel.value);
+        };
+      });
+      body.querySelectorAll('[data-del-shift]').forEach(b =>
+        b.onclick = () => delShift(b.dataset.delShift));
+    } catch (err) {
+      body.innerHTML = `<div class="oc-empty">Skeleton unavailable: ${esc(err.message)}</div>`;
+    }
+  }
+  async function assignShift(slot, employeeId) {
+    const body = { employee_id: employeeId, date: slot.date, start_time: slot.start_time,
+                   end_time: slot.end_time, recommended: false, role: slot.role };
+    await api(`/api/shifts?business_id=${encodeURIComponent(OC.biz)}`,
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    loadShifts();
+  }
+  async function delShift(id) {
+    await api(`/api/shifts/${id}?business_id=${encodeURIComponent(OC.biz)}`, { method: 'DELETE' });
+    loadShifts();
+  }
+
+  // --- Inventory + Nemotron shopping list ------------------------------------
+  function renderInventory() {
+    const rows = OC.inventory.map(i => `
+      <tr><td>${esc(i.name)}</td><td>${esc(i.current_stock)} ${esc(i.unit)}</td>
+      <td>${esc(i.reorder_threshold)}</td>
+      <td><button class="oc-btn ghost tiny" data-del-inv="${esc(i.name)}">✕</button></td></tr>`).join('');
+    $('inv-body').innerHTML = `
+      <table class="oc-tbl"><thead><tr><th>Item</th><th>Stock</th><th>Reorder</th><th></th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="4" class="oc-empty">No inventory yet — add items below.</td></tr>'}</tbody></table>
+      <div class="oc-row-form">
+        <input id="inv-name" placeholder="Item"><input id="inv-stock" type="number" step="0.1" placeholder="Stock">
+        <input id="inv-unit" placeholder="Unit"><input id="inv-reorder" type="number" step="0.1" placeholder="Reorder">
+        <input id="inv-cost" type="number" step="0.1" placeholder="$/unit">
+        <button class="oc-btn" id="inv-add">Add</button>
+      </div>
+      <div id="shopping-list"></div>`;
+    $('inv-add').onclick = addInventory;
+    $('inv-body').querySelectorAll('[data-del-inv]').forEach(b =>
+      b.onclick = () => delInventory(b.dataset.delInv));
+    loadShoppingList();
+  }
+  async function addInventory() {
+    const body = {
+      name: $('inv-name').value.trim(),
+      current_stock: parseFloat($('inv-stock').value) || 0,
+      unit: $('inv-unit').value.trim(),
+      reorder_threshold: parseFloat($('inv-reorder').value) || 0,
+      unit_cost: parseFloat($('inv-cost').value) || 0,
+    };
+    if (!body.name) return;
+    const d = await api(`/api/inventory?business_id=${encodeURIComponent(OC.biz)}`,
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    OC.inventory = d.inventory; renderInventory();
+  }
+  async function delInventory(name) {
+    const d = await api(`/api/inventory?business_id=${encodeURIComponent(OC.biz)}&name=${encodeURIComponent(name)}`,
+      { method: 'DELETE' });
+    OC.inventory = d.inventory; renderInventory();
+  }
+  async function loadShoppingList() {
+    const host = $('shopping-list');
+    if (!host) return;
+    if (!OC.inventory.length) { host.innerHTML = ''; return; }
+    host.innerHTML = '<div class="oc-empty">Generating order…</div>';
+    try {
+      const d = await api(`/api/inventory/shopping-list?business_id=${encodeURIComponent(OC.biz)}&event_id=${encodeURIComponent(OC.selected)}`);
+      const src = d.source === 'deterministic_fallback' ? 'rule-based (model unavailable)' : (d.source === 'no_inventory' ? '' : 'Nemotron');
+      const items = (d.shopping_list || []).map(s =>
+        `<li><b>${esc(s.name)}</b>: order ${esc(s.order_quantity)} ${esc(s.unit)} — <span style="color:var(--muted)">${esc(s.why)}</span></li>`).join('');
+      host.innerHTML = items
+        ? `<div style="font-size:11px;color:var(--coral-deep);font-weight:600;margin:12px 0 4px">Suggested order ${src ? '· ' + src : ''}</div>
+           <ul style="margin:0;padding-left:18px;font-size:12.5px;line-height:1.6;color:var(--ink-soft)">${items}</ul>
+           <div class="oc-note">Stock levels entered by you · Order suggestions generated by Nemotron. Approve or edit before ordering.</div>`
+        : '<div class="oc-note">Stock looks sufficient for the selected event.</div>';
+    } catch (err) {
+      host.innerHTML = `<div class="oc-empty">Order suggestion failed: ${esc(err.message)}</div>`;
+    }
+  }
+
+  // --- Onboarding confirmation + category fallback ---------------------------
+  let _confirmState = null;
+  function showConfirm(profile) {
+    if (!profile || !profile.name) { $('onboard-confirm').style.display = 'none'; return; }
+    _confirmState = profile;
+    const box = $('onboard-confirm');
+    box.style.display = 'block';
+    const sources = (profile.sources || []).join(', ') || 'web';
+    let html = `✓ Found: <b>${esc(profile.category_label || 'Local Business')}</b> · sources: ${esc(sources)} · <span id="confirm-permits">scanning permits…</span>`;
+    if (profile.category_confident === false) {
+      html += `<div style="margin-top:8px">Not sure about the type — pick one:
+        <select id="confirm-cat">
+          ${['restaurant', 'cafe', 'bar', 'retail', 'grocery', 'pharmacy', 'gym', 'other']
+            .map(c => `<option value="${c}">${c}</option>`).join('')}
+        </select></div>`;
+    }
+    box.innerHTML = html;
+    const sel = $('confirm-cat');
+    if (sel) sel.onchange = async () => {
+      await api(`/api/business/${encodeURIComponent(OC.biz)}`,
+        { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ category: sel.value }) });
+      // Re-run the brief for the corrected category.
+      const cue = await api(`/api/cue?business_id=${encodeURIComponent(OC.biz)}&refresh=true`);
+      if (window.updateCue) updateCue(cue);
+      loadPermits();
+    };
+  }
+  function updateConfirmPermitCount(n) {
+    const el = $('confirm-permits');
+    if (el) el.textContent = `${n} nearby permit${n === 1 ? '' : 's'}`;
+  }
+
+  // --- Event change → re-scope everything ------------------------------------
+  async function onEventChange() {
+    OC.selected = $('cue-event-select').value;
+    loadPermits();
+    loadShifts();
+    loadShoppingList();
+    try {
+      const cue = await api(`/api/cue?business_id=${encodeURIComponent(OC.biz)}&event_id=${encodeURIComponent(OC.selected)}`);
+      if (window.updateCue) updateCue(cue);
+    } catch (err) { console.error('[owner] cue re-scope failed', err); }
+  }
+
+  // --- Public entry ----------------------------------------------------------
+  window.renderOwnerConsole = async function (bizId, pulse, profile) {
+    OC.biz = bizId;
+    $('owner-console').style.display = 'block';
+    showConfirm(profile);
+    OC.events = gatherEvents(pulse || {});
+    populateEventSelect();
+    $('cue-event-select').onchange = onEventChange;
+    try {
+      const [emp, inv] = await Promise.all([
+        api(`/api/employees?business_id=${encodeURIComponent(bizId)}`),
+        api(`/api/inventory?business_id=${encodeURIComponent(bizId)}`),
+      ]);
+      OC.employees = emp.employees || [];
+      OC.inventory = inv.inventory || [];
+    } catch (err) { console.error('[owner] load failed', err); OC.employees = []; OC.inventory = []; }
+    renderEmployees();
+    renderInventory();
+    loadShifts();
+    loadPermits();
+  };
+})();
 </script>
 </body>
 </html>

@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Homecrowd — Your home-field advantage for every event in the city</title>
+<link rel="icon" type="image/png" href="assets/homecrowd-logo.png">
+<link rel="stylesheet" href="css/homecrowd.css">
+<style>
+  .landing { min-height: 100vh; display: flex; flex-direction: column; position: relative; overflow: hidden; }
+
+  /* soft pastel gradient blobs behind the hero */
+  .blobs { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+  .blob { position: absolute; border-radius: 50%; filter: blur(70px); opacity: .55; }
+  .blob.b1 { width: 520px; height: 520px; background: var(--coral);      top: -160px; left: -120px; }
+  .blob.b2 { width: 480px; height: 480px; background: var(--periwinkle);  top: -120px; right: -140px; opacity:.5;}
+  .blob.b3 { width: 560px; height: 560px; background: var(--mint);        bottom: -260px; left: 18%; opacity:.45;}
+  .blob.b4 { width: 420px; height: 420px; background: var(--yellow);      bottom: -200px; right: 6%; opacity:.5;}
+
+  /* faint confetti dots */
+  .dots { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
+  .dots span { position: absolute; width: 10px; height: 10px; border-radius: 50%; opacity: .5; }
+
+  .hero { position: relative; z-index: 2; flex: 1; display: grid; place-items: center; padding: 60px 32px; }
+  .hero-inner { max-width: 760px; text-align: center; }
+  .hero-mark { width: 92px; height: 92px; margin: 0 auto 26px; filter: drop-shadow(0 12px 26px rgba(43,43,43,0.12)); }
+  .hero-eyebrow {
+    display: inline-flex; align-items:center; gap:8px;
+    background: #fff; border:1px solid var(--line); box-shadow: var(--shadow-xs);
+    padding: 8px 16px; border-radius: var(--r-pill);
+    font-size: 13px; font-weight: 600; color: var(--ink-soft); margin-bottom: 26px;
+  }
+  .hero-eyebrow .dot { width:8px; height:8px; border-radius:50%; background:var(--mint-deep); box-shadow:0 0 0 4px var(--mint-soft);}
+  .hero h1 { font-size: clamp(38px, 6vw, 62px); font-weight: 600; letter-spacing: -0.03em; line-height: 1.08; }
+  .hero h1 .grad {
+    background: linear-gradient(95deg, var(--coral-deep), var(--yellow) 38%, var(--mint-deep) 70%, var(--peri-deep));
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .hero .lede { font-size: 19px; color: var(--ink-soft); margin: 24px auto 0; max-width: 600px; text-wrap: pretty; }
+  .hero .cta-row { margin-top: 38px; display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
+  .btn-lg { font-size: 17px; padding: 16px 32px; }
+
+  /* trio cards */
+  .trio { position: relative; z-index: 2; padding: 0 32px 64px; }
+  .trio-grid { max-width: 980px; margin: 0 auto; display: grid; grid-template-columns: repeat(3,1fr); gap: 20px; }
+  .trio-card {
+    background: #fff; border: 1px solid var(--line); border-radius: var(--r-lg);
+    box-shadow: var(--shadow-sm); padding: 24px; text-align: left;
+    transition: transform .3s var(--ease), box-shadow .3s var(--ease);
+  }
+  .trio-card:hover { transform: translateY(-4px); box-shadow: var(--shadow-md); }
+  .trio-glyph { width: 44px; height: 44px; border-radius: var(--r-md); display:grid; place-items:center; color:#fff; margin-bottom: 16px; }
+  .trio-glyph svg { width: 22px; height: 22px; }
+  .trio-card h3 { font-size: 18px; }
+  .trio-card .k { font-size: 12px; font-weight:600; letter-spacing:.12em; text-transform:uppercase; color:var(--muted); margin-bottom: 4px; }
+  .trio-card p { color: var(--muted); font-size: 14px; margin-top: 8px; }
+
+  .foot-note { text-align:center; color: var(--faint); font-size: 13px; padding-bottom: 36px; position: relative; z-index:2;}
+
+  @media (max-width: 760px){ .trio-grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="landing">
+  <div class="blobs">
+    <div class="blob b1"></div><div class="blob b2"></div>
+    <div class="blob b3"></div><div class="blob b4"></div>
+  </div>
+  <div class="dots" id="dots"></div>
+
+  <!-- nav -->
+  <nav class="nav" style="background:transparent;border-bottom:none;">
+    <div class="container">
+      <a class="brand" href="index.html">
+        <img src="assets/homecrowd-logo.png" alt="Homecrowd logo">
+        <span class="name"><b>homecrowd</b></span>
+      </a>
+      <div class="nav-links">
+        <a class="nav-link active" href="index.html">Home</a>
+        <a class="nav-link" href="dashboard.html">Dashboard</a>
+      </div>
+    </div>
+  </nav>
+
+  <!-- hero -->
+  <section class="hero">
+    <div class="hero-inner reveal">
+      <img class="hero-mark" src="assets/homecrowd-logo.png" alt="">
+      <div class="hero-eyebrow"><span class="dot"></span> Local-first intelligence for Toronto small business</div>
+      <h1>Your <span class="grad">home-field advantage</span> for every event in the city.</h1>
+      <p class="lede">Big chains have analytics teams for every festival, match and film shoot. Homecrowd is that team — for the corner café.</p>
+      <div class="cta-row">
+        <a class="btn btn-primary btn-lg" href="dashboard.html">Open Dashboard
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <!-- trio -->
+  <section class="trio">
+    <div class="trio-grid">
+      <div class="trio-card reveal" data-d="1">
+        <div class="trio-glyph" style="background:var(--periwinkle)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11Z"/><circle cx="12" cy="10" r="2.4"/></svg>
+        </div>
+        <div class="k">Pulse</div>
+        <h3>What's coming</h3>
+        <p>Detects festivals, matches, film shoots and closures near your door — 14 days out.</p>
+      </div>
+      <div class="trio-card reveal" data-d="2">
+        <div class="trio-glyph" style="background:var(--mint-deep)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-5 4 4 8-9"/><path d="M21 7v5h-5"/></svg>
+        </div>
+        <div class="k">Signal</div>
+        <h3>What it means for you</h3>
+        <p>Forecasts how each event lifts <em>your</em> revenue — not a generic city average.</p>
+      </div>
+      <div class="trio-card reveal" data-d="3">
+        <div class="trio-glyph" style="background:var(--coral)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l4 4L19 6"/><path d="M3 18h6"/></svg>
+        </div>
+        <div class="k">Cue</div>
+        <h3>What to do about it</h3>
+        <p>Generates the staffing, inventory and marketing plan to capitalize — ready to use.</p>
+      </div>
+    </div>
+  </section>
+
+  <div class="foot-note reveal">Hackathon demo · Café Roncesvalles, Toronto</div>
+</div>
+
+<script>
+  // confetti dots
+  (function(){
+    const colors = ['var(--coral)','var(--yellow)','var(--mint)','var(--periwinkle)'];
+    const wrap = document.getElementById('dots'); let html='';
+    for (let i=0;i<26;i++){
+      const c = colors[i%4];
+      const x = Math.random()*100, y = Math.random()*100, s = 6+Math.random()*8;
+      html += `<span style="left:${x}%;top:${y}%;width:${s}px;height:${s}px;background:${c};opacity:${0.18+Math.random()*0.25}"></span>`;
+    }
+    wrap.innerHTML = html;
+  })();
+  // reveal on load with stagger (+ safety net for frozen-animation envs)
+  window.addEventListener('load',()=>{
+    document.querySelectorAll('.reveal').forEach((el,i)=>{
+      const d = el.dataset.d ? (+el.dataset.d)*90 : i*70;
+      setTimeout(()=>el.classList.add('in'), 120 + d);
+      setTimeout(()=>{ if(parseFloat(getComputedStyle(el).opacity)<0.9){ el.style.transition='none'; el.style.opacity='1'; el.style.transform='none'; } }, 120 + d + 900);
+    });
+  });
+</script>
+</body>
+</html>

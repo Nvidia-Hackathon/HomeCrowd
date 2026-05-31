@@ -2,8 +2,15 @@ fastapi==0.115.5
 uvicorn[standard]==0.32.1
 anthropic>=0.49.0
 httpx==0.27.2
+beautifulsoup4>=4.12.0
 python-dotenv==1.0.1
 pydantic>=2.10.0
 pydantic-settings==2.6.1
 googlemaps==4.10.0
 python-dateutil==2.9.0.post0
+
+# NVIDIA accelerated stack (cuDF / cuML / cuSpatial / cuOpt, + PuLP) lives in
+# requirements-nvidia.txt so this base file stays installable on any machine.
+# On the GX10 (GB10 Grace Blackwell), install it with:
+#   pip install -r requirements-nvidia.txt --extra-index-url=https://pypi.nvidia.com
+# Every NVIDIA path has a CPU/stdlib fallback, so the app runs without it.
